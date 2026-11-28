@@ -101,10 +101,21 @@ adminRouter.post('/bootstrap-super-admin', async (req, res) => {
 
   if (createdAuth?.user) {
     uid = createdAuth.user.id;
-  } else if (authErr?.message?.toLowerCase().includes('already')) {
-    const { data: listed } = await admin.auth.admin.listUsers({ perPage: 200 });
+  } else if (
+    authErr?.message?.toLowerCase().includes('already') ||
+    authErr?.message?.toLowerCase().includes('registered')
+  ) {
+    const { data: listed } = await admin.auth.admin.listUsers({ perPage: 1000 });
     const existing = listed?.users?.find((u) => u.email?.toLowerCase() === email);
     if (existing) {
+      const { error: updateErr } = await admin.auth.admin.updateUserById(existing.id, {
+        password,
+        email_confirm: true,
+        user_metadata: { full_name: fullName },
+      });
+      if (updateErr) {
+        return res.status(400).json({ error: updateErr.message });
+      }
       uid = existing.id;
     }
   }

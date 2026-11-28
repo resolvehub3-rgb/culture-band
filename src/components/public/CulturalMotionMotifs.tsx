@@ -154,6 +154,7 @@ interface GalleryLightboxProps {
   activeIndex: number | null;
   onClose: () => void;
   onChangeIndex: (nextIndex: number) => void;
+  layoutIdPrefix?: string;
 }
 
 export const GalleryLightboxModal: React.FC<GalleryLightboxProps> = ({
@@ -161,9 +162,26 @@ export const GalleryLightboxModal: React.FC<GalleryLightboxProps> = ({
   activeIndex,
   onClose,
   onChangeIndex,
+  layoutIdPrefix,
 }) => {
+  const prefersReduced = useReducedMotion();
   const activeItem = activeIndex !== null ? items[activeIndex] : null;
   const touchStartX = useRef<number | null>(null);
+  const prevIndexRef = useRef<number | null>(activeIndex);
+
+  const direction = (() => {
+    if (activeIndex === null || prevIndexRef.current === null || activeIndex === prevIndexRef.current) {
+      return 0;
+    }
+    const prev = prevIndexRef.current;
+    if (prev === items.length - 1 && activeIndex === 0) return 1;
+    if (prev === 0 && activeIndex === items.length - 1) return -1;
+    return activeIndex > prev ? 1 : -1;
+  })();
+
+  useEffect(() => {
+    prevIndexRef.current = activeIndex;
+  }, [activeIndex]);
 
   useEffect(() => {
     if (activeIndex === null) return;
@@ -207,14 +225,14 @@ export const GalleryLightboxModal: React.FC<GalleryLightboxProps> = ({
           onClick={onClose}
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 12 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 12 }}
-            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+            initial={prefersReduced ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: 14 }}
+            animate={prefersReduced ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 }}
+            exit={prefersReduced ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: 14 }}
+            transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => e.stopPropagation()}
             onTouchStart={handleTouchStart}
             onTouchEnd={handleTouchEnd}
-            className="relative flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-slate-900 text-white shadow-2xl"
+            className="relative flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-slate-900 text-white shadow-2xl"
           >
             <div className="flex items-center justify-between gap-4 border-b border-white/10 px-5 py-3.5">
               <div className="min-w-0">
@@ -233,28 +251,43 @@ export const GalleryLightboxModal: React.FC<GalleryLightboxProps> = ({
               </button>
             </div>
 
-            <div className="relative flex flex-1 items-center justify-center bg-black/65 p-4 min-h-[280px] max-h-[68vh]">
-              <AnimatePresence mode="wait">
+            <div className="relative flex flex-1 items-center justify-center overflow-hidden bg-black/70 p-4 min-h-[260px] max-h-[60vh]">
+              <AnimatePresence mode="wait" custom={direction}>
                 <motion.div
                   key={activeItem.id}
-                  initial={{ opacity: 0, scale: 0.98 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.98 }}
-                  transition={{ duration: 0.2 }}
+                  layoutId={
+                    !prefersReduced && layoutIdPrefix && direction === 0
+                      ? `${layoutIdPrefix}-${activeItem.id}`
+                      : undefined
+                  }
+                  custom={direction}
+                  initial={
+                    prefersReduced
+                      ? { opacity: 0 }
+                      : { opacity: 0, x: direction * 36, scale: direction === 0 ? 0.96 : 0.99 }
+                  }
+                  animate={{ opacity: 1, x: 0, scale: 1 }}
+                  exit={
+                    prefersReduced
+                      ? { opacity: 0 }
+                      : { opacity: 0, x: direction * -36, scale: 0.98 }
+                  }
+                  transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
                   className="flex items-center justify-center w-full"
                 >
                   {activeItem.media_type === 'video' && activeItem.file_url ? (
                     <video
                       src={activeItem.file_url}
                       controls
-                      className="max-h-[62vh] w-full rounded-lg object-contain"
+                      autoPlay
+                      className="max-h-[56vh] w-full rounded-lg object-contain"
                     />
                   ) : (
                     <img
                       src={activeItem.file_url || ''}
                       alt={activeItem.title}
                       referrerPolicy="no-referrer"
-                      className="max-h-[62vh] w-auto rounded-lg object-contain"
+                      className="max-h-[56vh] w-auto rounded-lg object-contain"
                     />
                   )}
                 </motion.div>
@@ -283,8 +316,56 @@ export const GalleryLightboxModal: React.FC<GalleryLightboxProps> = ({
             </div>
 
             {activeItem.description && (
-              <div className="border-t border-white/10 px-5 py-3 text-xs text-slate-300">
+              <div className="border-t border-white/10 px-5 py-2.5 text-xs text-slate-300">
                 {activeItem.description}
+              </div>
+            )}
+
+            {items.length > 1 && (
+              <div
+                aria-label="Gallery thumbnails"
+                className="flex items-center gap-2.5 overflow-x-auto border-t border-white/10 bg-slate-950/70 px-5 py-3"
+              >
+                {items.map((item, idx) => {
+                  const isActive = idx === activeIndex;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => onChangeIndex(idx)}
+                      aria-label={`View ${item.title}`}
+                      aria-current={isActive ? 'true' : undefined}
+                      className={`relative h-12 w-16 shrink-0 overflow-hidden rounded-lg border transition-all ${
+                        isActive
+                          ? 'border-[#00B894] opacity-100 scale-105'
+                          : 'border-white/15 opacity-55 hover:opacity-90'
+                      }`}
+                    >
+                      {item.media_type === 'video' && item.file_url ? (
+                        <video
+                          src={item.file_url}
+                          muted
+                          playsInline
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <img
+                          src={item.file_url || ''}
+                          alt=""
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
+                      )}
+                      {isActive && (
+                        <motion.span
+                          layoutId="lightbox-active-thumb-bar"
+                          transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+                          className="absolute inset-x-0 bottom-0 h-[3px] bg-[#00B894]"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             )}
           </motion.div>

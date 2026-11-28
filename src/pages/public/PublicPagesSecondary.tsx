@@ -1,8 +1,8 @@
-import React, { useMemo, useState } from 'react';
-import { BookOpen, Calendar, Expand, Image as ImageIcon, MapPin, Users } from 'lucide-react';
+import React from 'react';
+import { BookOpen, Calendar, MapPin, Users } from 'lucide-react';
 import { useOrganization } from '../../contexts/OrganizationContext';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { GalleryLightboxModal } from '../../components/public/CulturalMotionMotifs';
+import { GalleryShowcase } from '../../components/public/GalleryShowcase';
 
 export const DepartmentsPage: React.FC = () => {
   const { departments } = useOrganization();
@@ -59,110 +59,7 @@ export const DepartmentsPage: React.FC = () => {
   );
 };
 
-export const GalleryPage: React.FC = () => {
-  const { media } = useOrganization();
-  const [category, setCategory] = useState('All');
-  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
-
-  const visualMedia = useMemo(
-    () => media.filter((m) => m.media_type === 'image' || m.media_type === 'video'),
-    [media]
-  );
-
-  const categories = useMemo(
-    () => ['All', ...Array.from(new Set(visualMedia.map((m) => m.category)))],
-    [visualMedia]
-  );
-
-  const filtered = visualMedia.filter((m) => category === 'All' || m.category === category);
-
-  return (
-    <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-14 space-y-8">
-      <header className="border-b border-slate-200 pb-6">
-        <p className="text-xs font-bold uppercase tracking-widest text-[#00B894]">
-          Approved Media Archive
-        </p>
-        <h1 className="mt-2 text-3xl font-extrabold text-slate-900">Cultural Media Gallery</h1>
-        <p className="mt-2 max-w-2xl text-sm text-slate-600">
-          Authentic performance photographs and cultural video highlights approved by leadership.
-        </p>
-      </header>
-
-      {categories.length > 1 && (
-        <div className="flex flex-wrap items-center gap-1.5 bg-[#F1F8F7] p-1 rounded-lg w-fit">
-          {categories.map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setCategory(cat)}
-              className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
-                category === cat ? 'bg-white text-[#006D77] shadow-sm' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {filtered.length === 0 ? (
-        <EmptyState
-          icon={ImageIcon}
-          title="No gallery media published yet"
-          description="Approved photographs and performance videos uploaded to Supabase Storage will be showcased here."
-        />
-      ) : (
-        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {filtered.map((item, idx) => (
-            <figure
-              key={item.id}
-              className="group overflow-hidden rounded-xl border border-slate-200 bg-white transition-all hover:border-[#006D77]/40 hover:shadow-md"
-            >
-              <button
-                type="button"
-                onClick={() => setLightboxIndex(idx)}
-                className="relative block aspect-[4/3] w-full bg-[#F1F8F7] overflow-hidden focus:outline-none focus-visible:ring-4 focus-visible:ring-[#00B894]/40"
-              >
-                {item.media_type === 'video' && item.file_url ? (
-                  <video src={item.file_url} className="h-full w-full object-cover" muted playsInline />
-                ) : item.file_url ? (
-                  <img
-                    src={item.file_url}
-                    alt={item.title}
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                  />
-                ) : (
-                  <div className="flex h-full items-center justify-center">
-                    <ImageIcon className="h-8 w-8 text-[#006D77]/40" aria-hidden="true" />
-                  </div>
-                )}
-                <span className="absolute right-3 top-3 rounded-lg bg-black/55 p-1.5 text-white opacity-0 transition-opacity group-hover:opacity-100">
-                  <Expand className="h-4 w-4" aria-hidden="true" />
-                </span>
-              </button>
-              <figcaption className="p-4">
-                <p className="text-[11px] font-medium text-slate-500">{item.category}</p>
-                <p className="mt-1 text-sm font-bold text-slate-900">{item.title}</p>
-                {item.description && (
-                  <p className="mt-1 text-xs text-slate-600">{item.description}</p>
-                )}
-              </figcaption>
-            </figure>
-          ))}
-        </div>
-      )}
-
-      <GalleryLightboxModal
-        items={filtered}
-        activeIndex={lightboxIndex}
-        onClose={() => setLightboxIndex(null)}
-        onChangeIndex={setLightboxIndex}
-      />
-    </div>
-  );
-};
+export const GalleryPage: React.FC = () => <GalleryShowcase />;
 
 export const CulturalHeritagePage: React.FC = () => {
   const { media } = useOrganization();

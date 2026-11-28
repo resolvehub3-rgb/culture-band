@@ -16,6 +16,7 @@ export interface SystemStatus {
   supabaseAdminConfigured: boolean;
   hasSuperAdmin: boolean;
   organizationId: string | null;
+  migrationsApplied?: boolean;
   geminiConfigured: boolean;
   moolreConfigured: boolean;
   moolreMissing: string[];

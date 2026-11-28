@@ -185,7 +185,9 @@ export const PortalShell: React.FC<PortalShellProps> = ({
   return (
     <div className="min-h-screen flex bg-[#F1F8F7]/60 text-slate-900">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0 border-r border-slate-200">{SidebarContent}</aside>
+      <aside className="hidden lg:block lg:sticky lg:top-0 lg:h-screen lg:self-start w-64 shrink-0 border-r border-slate-200 overflow-hidden">
+        {SidebarContent}
+      </aside>
 
       {/* Mobile Drawer */}
       <AnimatePresence>

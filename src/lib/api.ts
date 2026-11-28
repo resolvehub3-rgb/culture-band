@@ -27,16 +27,43 @@ export async function apiRequest<T = unknown>(
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
 
-  const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  const contentType = response.headers.get('content-type') || '';
+  const text = await response.text();
+  let data: Record<string, unknown> = {};
+  let parsedJson = false;
+
+  if (text) {
+    try {
+      data = JSON.parse(text) as Record<string, unknown>;
+      parsedJson = true;
+    } catch {
+      parsedJson = false;
+    }
+  }
+
   if (!response.ok) {
     const err = new Error(String(data.error || `Request failed with status ${response.status}`)) as Error & {
       errors?: Record<string, string>;
       status?: number;
+      code?: string;
     };
     err.status = response.status;
+    if (typeof data.code === 'string') {
+      err.code = data.code;
+    }
     if (data.errors && typeof data.errors === 'object') {
       err.errors = data.errors as Record<string, string>;
     }
+    throw err;
+  }
+
+  if (!parsedJson || (!contentType.includes('application/json') && !contentType.includes('+json'))) {
+    const err = new Error('Backend API route returned a non-JSON response.') as Error & {
+      status?: number;
+      code?: string;
+    };
+    err.status = 503;
+    err.code = 'BACKEND_API_UNAVAILABLE';
     throw err;
   }
 

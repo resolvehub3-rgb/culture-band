@@ -17,7 +17,7 @@
   body {
     background-color: #ffffff;
     color: #0f172a;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
   .tabular-nums {
@@ -98,6 +98,22 @@
 
 .animate-ring-pulse {
   animation: ring-pulse 3.4s ease-in-out infinite;
+}
+
+@keyframes gallery-spotlight-pan {
+  0% {
+    transform: scale(1.01) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.07) translate3d(-1.4%, -0.8%, 0);
+  }
+  100% {
+    transform: scale(1.01) translate3d(0, 0, 0);
+  }
+}
+
+.animate-gallery-ken-burns {
+  animation: gallery-spotlight-pan 14s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

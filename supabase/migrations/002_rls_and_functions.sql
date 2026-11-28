@@ -88,6 +88,78 @@ AS $$
   );
 $$;
 
+-- One-time safe claiming of the single designated Super Admin seat for mr.eli@gmail.com
+CREATE OR REPLACE FUNCTION public.claim_designated_super_admin()
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_email TEXT;
+  v_name TEXT;
+  v_org_id UUID;
+  v_role_id UUID;
+  v_existing_count INTEGER;
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN FALSE;
+  END IF;
+
+  SELECT
+    lower(trim(email)),
+    COALESCE(NULLIF(trim(raw_user_meta_data->>'full_name'), ''), 'Super Admin')
+  INTO v_email, v_name
+  FROM auth.users
+  WHERE id = v_uid;
+
+  IF v_email IS DISTINCT FROM 'mr.eli@gmail.com' THEN
+    RETURN FALSE;
+  END IF;
+
+  SELECT id INTO v_org_id FROM public.organizations WHERE slug = 'amenuveve' LIMIT 1;
+  IF v_org_id IS NULL THEN
+    SELECT id INTO v_org_id FROM public.organizations LIMIT 1;
+  END IF;
+  IF v_org_id IS NULL THEN
+    RETURN FALSE;
+  END IF;
+
+  SELECT id INTO v_role_id
+  FROM public.roles
+  WHERE organization_id = v_org_id AND slug = 'super_admin'
+  LIMIT 1;
+  IF v_role_id IS NULL THEN
+    RETURN FALSE;
+  END IF;
+
+  SELECT COUNT(*) INTO v_existing_count FROM public.user_roles WHERE role_id = v_role_id;
+  IF v_existing_count > 0 THEN
+    IF EXISTS (SELECT 1 FROM public.user_roles WHERE role_id = v_role_id AND user_id = v_uid) THEN
+      INSERT INTO public.profiles (id, organization_id, full_name, email, status)
+      VALUES (v_uid, v_org_id, v_name, v_email, 'active')
+      ON CONFLICT (id) DO UPDATE SET status = 'active', email = EXCLUDED.email;
+      RETURN TRUE;
+    END IF;
+    RETURN FALSE;
+  END IF;
+
+  INSERT INTO public.profiles (id, organization_id, full_name, email, status)
+  VALUES (v_uid, v_org_id, v_name, v_email, 'active')
+  ON CONFLICT (id) DO UPDATE SET status = 'active', email = EXCLUDED.email;
+
+  INSERT INTO public.user_roles (organization_id, user_id, role_id, assigned_by)
+  VALUES (v_org_id, v_uid, v_role_id, v_uid)
+  ON CONFLICT (user_id, role_id) DO NOTHING;
+
+  RETURN TRUE;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.claim_designated_super_admin() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.claim_designated_super_admin() TO authenticated;
+
 -- Enable RLS on ALL tables
 ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE organization_settings ENABLE ROW LEVEL SECURITY;
@@ -129,57 +201,104 @@ ALTER TABLE sms_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
 
 -- Public Read Policies (Strictly published/non-sensitive content only)
+DROP POLICY IF EXISTS "Public read organizations" ON organizations;
 CREATE POLICY "Public read organizations" ON organizations FOR SELECT USING (TRUE);
+
+DROP POLICY IF EXISTS "Public read organization settings" ON organization_settings;
 CREATE POLICY "Public read organization settings" ON organization_settings FOR SELECT USING (TRUE);
+
+DROP POLICY IF EXISTS "Public read published services" ON services;
 CREATE POLICY "Public read published services" ON services FOR SELECT USING (status = 'published' OR organization_id = public.current_org_id());
+
+DROP POLICY IF EXISTS "Public read active service packages" ON service_packages;
 CREATE POLICY "Public read active service packages" ON service_packages FOR SELECT USING (
   is_active = TRUE AND EXISTS (SELECT 1 FROM services s WHERE s.id = service_id AND s.status = 'published')
   OR organization_id = public.current_org_id()
 );
+
+DROP POLICY IF EXISTS "Public read published departments" ON departments;
 CREATE POLICY "Public read published departments" ON departments FOR SELECT USING (is_public = TRUE AND status = 'active' OR organization_id = public.current_org_id());
+
+DROP POLICY IF EXISTS "Public read published events" ON events;
 CREATE POLICY "Public read published events" ON events FOR SELECT USING (is_public = TRUE OR organization_id = public.current_org_id());
+
+DROP POLICY IF EXISTS "Public read published media" ON media_assets;
 CREATE POLICY "Public read published media" ON media_assets FOR SELECT USING (is_published = TRUE OR organization_id = public.current_org_id());
+
+DROP POLICY IF EXISTS "Public read public documents" ON documents;
 CREATE POLICY "Public read public documents" ON documents FOR SELECT USING (access_level = 'public');
+
+DROP POLICY IF EXISTS "Public read public announcements" ON announcements;
 CREATE POLICY "Public read public announcements" ON announcements FOR SELECT USING (audience = 'public' OR organization_id = public.current_org_id());
 
 -- Super Admin & Internal Policies
+DROP POLICY IF EXISTS "Org settings update super admin" ON organization_settings;
 CREATE POLICY "Org settings update super admin" ON organization_settings FOR ALL USING (organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('settings.manage')));
+
+DROP POLICY IF EXISTS "Integration settings super admin" ON integration_settings;
 CREATE POLICY "Integration settings super admin" ON integration_settings FOR ALL USING (organization_id = public.current_org_id() AND public.has_role('super_admin'));
 
+DROP POLICY IF EXISTS "Profiles read own or authorized" ON profiles;
 CREATE POLICY "Profiles read own or authorized" ON profiles FOR SELECT USING (
   id = auth.uid()
   OR (organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_role('executive') OR public.has_role('department_head')))
 );
+
+DROP POLICY IF EXISTS "Profiles update self limited or super admin" ON profiles;
 CREATE POLICY "Profiles update self limited or super admin" ON profiles FOR UPDATE USING (
   id = auth.uid() OR (organization_id = public.current_org_id() AND public.has_role('super_admin'))
 );
 
+DROP POLICY IF EXISTS "Roles read org" ON roles;
 CREATE POLICY "Roles read org" ON roles FOR SELECT USING (organization_id = public.current_org_id());
+
+DROP POLICY IF EXISTS "Roles manage super admin" ON roles;
 CREATE POLICY "Roles manage super admin" ON roles FOR ALL USING (organization_id = public.current_org_id() AND public.has_role('super_admin'));
+
+DROP POLICY IF EXISTS "Permissions read all" ON permissions;
 CREATE POLICY "Permissions read all" ON permissions FOR SELECT USING (auth.uid() IS NOT NULL);
+
+DROP POLICY IF EXISTS "Role permissions read org" ON role_permissions;
 CREATE POLICY "Role permissions read org" ON role_permissions FOR SELECT USING (auth.uid() IS NOT NULL);
+
+DROP POLICY IF EXISTS "Role permissions manage super admin" ON role_permissions;
 CREATE POLICY "Role permissions manage super admin" ON role_permissions FOR ALL USING (public.has_role('super_admin'));
 
+DROP POLICY IF EXISTS "User roles read self or admin" ON user_roles;
 CREATE POLICY "User roles read self or admin" ON user_roles FOR SELECT USING (
   user_id = auth.uid() OR (organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_role('executive')))
 );
+
+DROP POLICY IF EXISTS "User roles manage super admin" ON user_roles;
 CREATE POLICY "User roles manage super admin" ON user_roles FOR ALL USING (organization_id = public.current_org_id() AND public.has_role('super_admin'));
 
+DROP POLICY IF EXISTS "Executive positions read org" ON executive_positions;
 CREATE POLICY "Executive positions read org" ON executive_positions FOR SELECT USING (organization_id = public.current_org_id());
+
+DROP POLICY IF EXISTS "Executive positions manage super admin" ON executive_positions;
 CREATE POLICY "Executive positions manage super admin" ON executive_positions FOR ALL USING (organization_id = public.current_org_id() AND public.has_role('super_admin'));
 
+DROP POLICY IF EXISTS "Departments manage super admin" ON departments;
 CREATE POLICY "Departments manage super admin" ON departments FOR ALL USING (organization_id = public.current_org_id() AND public.has_role('super_admin'));
+
+DROP POLICY IF EXISTS "Department members read" ON department_members;
 CREATE POLICY "Department members read" ON department_members FOR SELECT USING (
   user_id = auth.uid()
   OR (organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_role('executive') OR public.is_department_head_of(department_id)))
 );
+
+DROP POLICY IF EXISTS "Department members manage" ON department_members;
 CREATE POLICY "Department members manage" ON department_members FOR ALL USING (
   organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.is_department_head_of(department_id))
 );
 
+DROP POLICY IF EXISTS "Membership categories read org" ON membership_categories;
 CREATE POLICY "Membership categories read org" ON membership_categories FOR SELECT USING (organization_id = public.current_org_id());
+
+DROP POLICY IF EXISTS "Membership categories manage super admin" ON membership_categories;
 CREATE POLICY "Membership categories manage super admin" ON membership_categories FOR ALL USING (organization_id = public.current_org_id() AND public.has_role('super_admin'));
 
+DROP POLICY IF EXISTS "Members read self or authorized" ON members;
 CREATE POLICY "Members read self or authorized" ON members FOR SELECT USING (
   user_id = auth.uid()
   OR (organization_id = public.current_org_id() AND (
@@ -188,8 +307,11 @@ CREATE POLICY "Members read self or authorized" ON members FOR SELECT USING (
     OR (primary_department_id IS NOT NULL AND public.is_department_head_of(primary_department_id))
   ))
 );
+
+DROP POLICY IF EXISTS "Members manage super admin" ON members;
 CREATE POLICY "Members manage super admin" ON members FOR ALL USING (organization_id = public.current_org_id() AND public.has_role('super_admin'));
 
+DROP POLICY IF EXISTS "Events manage leadership or dept head" ON events;
 CREATE POLICY "Events manage leadership or dept head" ON events FOR ALL USING (
   organization_id = public.current_org_id() AND (
     public.has_role('super_admin')
@@ -197,7 +319,11 @@ CREATE POLICY "Events manage leadership or dept head" ON events FOR ALL USING (
     OR (department_id IS NOT NULL AND public.is_department_head_of(department_id))
   )
 );
+
+DROP POLICY IF EXISTS "Rehearsals read org" ON rehearsals;
 CREATE POLICY "Rehearsals read org" ON rehearsals FOR SELECT USING (organization_id = public.current_org_id());
+
+DROP POLICY IF EXISTS "Rehearsals manage" ON rehearsals;
 CREATE POLICY "Rehearsals manage" ON rehearsals FOR ALL USING (
   organization_id = public.current_org_id() AND (
     public.has_role('super_admin')
@@ -205,15 +331,22 @@ CREATE POLICY "Rehearsals manage" ON rehearsals FOR ALL USING (
     OR (department_id IS NOT NULL AND public.is_department_head_of(department_id))
   )
 );
+
+DROP POLICY IF EXISTS "Event assignments read org" ON event_assignments;
 CREATE POLICY "Event assignments read org" ON event_assignments FOR SELECT USING (organization_id = public.current_org_id());
+
+DROP POLICY IF EXISTS "Event assignments manage" ON event_assignments;
 CREATE POLICY "Event assignments manage" ON event_assignments FOR ALL USING (
   organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('events.manage'))
 );
 
+DROP POLICY IF EXISTS "Attendance read self or authorized" ON attendance;
 CREATE POLICY "Attendance read self or authorized" ON attendance FOR SELECT USING (
   EXISTS (SELECT 1 FROM members m WHERE m.id = member_id AND m.user_id = auth.uid())
   OR (organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('attendance.manage') OR public.has_role('department_head')))
 );
+
+DROP POLICY IF EXISTS "Attendance manage authorized" ON attendance;
 CREATE POLICY "Attendance manage authorized" ON attendance FOR ALL USING (
   organization_id = public.current_org_id() AND (
     public.has_role('super_admin')
@@ -224,53 +357,79 @@ CREATE POLICY "Attendance manage authorized" ON attendance FOR ALL USING (
   )
 );
 
+DROP POLICY IF EXISTS "Services manage admin" ON services;
 CREATE POLICY "Services manage admin" ON services FOR ALL USING (
   organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('services.manage'))
 );
+
+DROP POLICY IF EXISTS "Service packages manage admin" ON service_packages;
 CREATE POLICY "Service packages manage admin" ON service_packages FOR ALL USING (
   organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('services.manage'))
 );
 
 -- Bookings, Payments & Financials (Never publicly readable as a list!)
+DROP POLICY IF EXISTS "Bookings read authorized" ON bookings;
 CREATE POLICY "Bookings read authorized" ON bookings FOR SELECT USING (
   organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('bookings.view') OR public.has_role('executive'))
 );
+
+DROP POLICY IF EXISTS "Bookings manage authorized" ON bookings;
 CREATE POLICY "Bookings manage authorized" ON bookings FOR UPDATE USING (
   organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('bookings.approve'))
 );
+
+DROP POLICY IF EXISTS "Booking items read authorized" ON booking_items;
 CREATE POLICY "Booking items read authorized" ON booking_items FOR SELECT USING (
   EXISTS (SELECT 1 FROM bookings b WHERE b.id = booking_id AND b.organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('bookings.view') OR public.has_role('executive')))
 );
+
+DROP POLICY IF EXISTS "Booking history read authorized" ON booking_status_history;
 CREATE POLICY "Booking history read authorized" ON booking_status_history FOR SELECT USING (
   organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('bookings.view') OR public.has_role('executive'))
 );
 
+DROP POLICY IF EXISTS "Payments read finance authorized" ON payments;
 CREATE POLICY "Payments read finance authorized" ON payments FOR SELECT USING (
   organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('finance.view'))
 );
+
+DROP POLICY IF EXISTS "Refunds manage finance authorized" ON refunds;
 CREATE POLICY "Refunds manage finance authorized" ON refunds FOR ALL USING (
   organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('finance.manage'))
 );
+
+DROP POLICY IF EXISTS "Financial tx read finance authorized" ON financial_transactions;
 CREATE POLICY "Financial tx read finance authorized" ON financial_transactions FOR SELECT USING (
   organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('finance.view'))
 );
+
+DROP POLICY IF EXISTS "Financial tx manage finance authorized" ON financial_transactions;
 CREATE POLICY "Financial tx manage finance authorized" ON financial_transactions FOR INSERT WITH CHECK (
   organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('finance.manage'))
 );
+
+DROP POLICY IF EXISTS "Expenses manage finance authorized" ON expenses;
 CREATE POLICY "Expenses manage finance authorized" ON expenses FOR ALL USING (
   organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('finance.manage'))
 );
+
+DROP POLICY IF EXISTS "Contributions manage finance authorized" ON contributions;
 CREATE POLICY "Contributions manage finance authorized" ON contributions FOR ALL USING (
   organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('finance.manage'))
 );
+
+DROP POLICY IF EXISTS "Dues read self or finance authorized" ON dues;
 CREATE POLICY "Dues read self or finance authorized" ON dues FOR SELECT USING (
   EXISTS (SELECT 1 FROM members m WHERE m.id = member_id AND m.user_id = auth.uid())
   OR (organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('finance.view')))
 );
+
+DROP POLICY IF EXISTS "Dues manage finance authorized" ON dues;
 CREATE POLICY "Dues manage finance authorized" ON dues FOR ALL USING (
   organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('finance.manage'))
 );
 
+DROP POLICY IF EXISTS "Announcements manage authorized" ON announcements;
 CREATE POLICY "Announcements manage authorized" ON announcements FOR ALL USING (
   organization_id = public.current_org_id() AND (
     public.has_role('super_admin')
@@ -279,9 +438,13 @@ CREATE POLICY "Announcements manage authorized" ON announcements FOR ALL USING (
   )
 );
 
+DROP POLICY IF EXISTS "Notifications read own" ON notifications;
 CREATE POLICY "Notifications read own" ON notifications FOR SELECT USING (user_id = auth.uid());
+
+DROP POLICY IF EXISTS "Notifications update own" ON notifications;
 CREATE POLICY "Notifications update own" ON notifications FOR UPDATE USING (user_id = auth.uid());
 
+DROP POLICY IF EXISTS "Documents read by access level" ON documents;
 CREATE POLICY "Documents read by access level" ON documents FOR SELECT USING (
   access_level = 'public'
   OR (organization_id = public.current_org_id() AND (
@@ -291,24 +454,33 @@ CREATE POLICY "Documents read by access level" ON documents FOR SELECT USING (
     OR (access_level = 'department' AND department_id IS NOT NULL AND (public.is_member_of_department(department_id) OR public.is_department_head_of(department_id)))
   ))
 );
+
+DROP POLICY IF EXISTS "Documents manage authorized" ON documents;
 CREATE POLICY "Documents manage authorized" ON documents FOR ALL USING (
   organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('documents.manage'))
 );
 
+DROP POLICY IF EXISTS "Media assets manage authorized" ON media_assets;
 CREATE POLICY "Media assets manage authorized" ON media_assets FOR ALL USING (
   organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('media.manage'))
 );
 
+DROP POLICY IF EXISTS "Knowledge docs manage super admin" ON knowledge_documents;
 CREATE POLICY "Knowledge docs manage super admin" ON knowledge_documents FOR ALL USING (
   organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('knowledge.manage'))
 );
+
+DROP POLICY IF EXISTS "Knowledge chunks manage super admin" ON knowledge_chunks;
 CREATE POLICY "Knowledge chunks manage super admin" ON knowledge_chunks FOR ALL USING (
   organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('knowledge.manage'))
 );
 
+DROP POLICY IF EXISTS "SMS logs read admin" ON sms_logs;
 CREATE POLICY "SMS logs read admin" ON sms_logs FOR SELECT USING (
   organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('notifications.manage'))
 );
+
+DROP POLICY IF EXISTS "Audit logs read super admin" ON audit_logs;
 CREATE POLICY "Audit logs read super admin" ON audit_logs FOR SELECT USING (
   organization_id = public.current_org_id() AND public.has_role('super_admin')
 );
@@ -322,16 +494,34 @@ VALUES
   ('knowledge-files', 'knowledge-files', false)
 ON CONFLICT (id) DO NOTHING;
 
--- Realtime Publication
-ALTER PUBLICATION supabase_realtime ADD TABLE bookings;
-ALTER PUBLICATION supabase_realtime ADD TABLE payments;
-ALTER PUBLICATION supabase_realtime ADD TABLE notifications;
-ALTER PUBLICATION supabase_realtime ADD TABLE announcements;
-ALTER PUBLICATION supabase_realtime ADD TABLE events;
-ALTER PUBLICATION supabase_realtime ADD TABLE attendance;
-ALTER PUBLICATION supabase_realtime ADD TABLE services;
-ALTER PUBLICATION supabase_realtime ADD TABLE members;
-ALTER PUBLICATION supabase_realtime ADD TABLE financial_transactions;
+-- Realtime Publication (idempotent)
+DO $$
+DECLARE
+  t TEXT;
+BEGIN
+  FOREACH t IN ARRAY ARRAY[
+    'bookings',
+    'payments',
+    'notifications',
+    'announcements',
+    'events',
+    'attendance',
+    'services',
+    'members',
+    'financial_transactions'
+  ]
+  LOOP
+    IF NOT EXISTS (
+      SELECT 1
+      FROM pg_publication_tables
+      WHERE pubname = 'supabase_realtime'
+        AND schemaname = 'public'
+        AND tablename = t
+    ) THEN
+      EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', t);
+    END IF;
+  END LOOP;
+END $$;
 
 -- Seed Core Organization Identity (Efadzinam Borborbor Band - Amenuveve) & System Roles/Permissions
 -- NOTE: Zero fake members, bookings, services, or financial records are seeded.

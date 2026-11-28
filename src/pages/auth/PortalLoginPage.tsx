@@ -41,7 +41,7 @@ const PORTAL_META: Record<
 };
 
 export const PortalLoginPage: React.FC<{ portal: PortalKind }> = ({ portal }) => {
-  const { signIn, session, roles, loading } = useAuth();
+  const { signIn, signOut, session, roles, loading, authError, email: signedInEmail } = useAuth();
   const { organization, systemStatus, refreshPublicData } = useOrganization();
   const navigate = useNavigate();
 
@@ -117,8 +117,22 @@ export const PortalLoginPage: React.FC<{ portal: PortalKind }> = ({ portal }) =>
   const showInitialProvisioning =
     portal === 'super_admin' &&
     systemStatus?.supabaseAdminConfigured &&
+    systemStatus?.migrationsApplied !== false &&
     !systemStatus.hasSuperAdmin &&
     !setupSuccess;
+
+  const hasPortalAccess =
+    (portal === 'super_admin' && roles.includes('super_admin')) ||
+    (portal === 'admin' &&
+      (roles.includes('super_admin') || roles.includes('executive') || roles.includes('department_head'))) ||
+    (portal === 'member' && roles.length > 0);
+
+  const showRoleMismatch = Boolean(!loading && session && roles.length > 0 && !hasPortalAccess);
+  const isInvalidCreds = Boolean(
+    error &&
+      (error.toLowerCase().includes('invalid login credentials') ||
+        error.toLowerCase().includes('invalid credentials'))
+  );
 
   return (
     <div className="min-h-screen flex flex-col justify-center bg-[#F1F8F7] px-4 py-12">
@@ -144,11 +158,40 @@ export const PortalLoginPage: React.FC<{ portal: PortalKind }> = ({ portal }) =>
               Supabase Configuration Required
             </p>
             <p className="leading-relaxed">
-              Configure <span className="font-mono">VITE_SUPABASE_URL</span>,{' '}
-              <span className="font-mono">VITE_SUPABASE_ANON_KEY</span>,{' '}
-              <span className="font-mono">SUPABASE_URL</span>, and{' '}
-              <span className="font-mono">SUPABASE_SERVICE_ROLE_KEY</span>, and apply the SQL migrations in{' '}
-              <span className="font-mono">/supabase/migrations/</span> to enable authentication.
+              {!systemStatus.supabasePublicConfigured && !systemStatus.supabaseAdminConfigured ? (
+                <>
+                  Configure <span className="font-mono">VITE_SUPABASE_URL</span>,{' '}
+                  <span className="font-mono">VITE_SUPABASE_ANON_KEY</span>,{' '}
+                  <span className="font-mono">SUPABASE_URL</span>, and{' '}
+                  <span className="font-mono">SUPABASE_SERVICE_ROLE_KEY</span> in Secrets, and apply the SQL migrations in{' '}
+                  <span className="font-mono">/supabase/migrations/</span>.
+                </>
+              ) : !systemStatus.supabasePublicConfigured ? (
+                <>
+                  Configure <span className="font-mono">VITE_SUPABASE_URL</span> and{' '}
+                  <span className="font-mono">VITE_SUPABASE_ANON_KEY</span> in Secrets so the frontend can connect to Supabase Auth.
+                </>
+              ) : (
+                <>
+                  Public Supabase keys are active, but <span className="font-mono">SUPABASE_SERVICE_ROLE_KEY</span> is not configured on the server yet. Add{' '}
+                  <span className="font-mono">SUPABASE_SERVICE_ROLE_KEY</span> (and <span className="font-mono">SUPABASE_URL</span>) in Secrets and run{' '}
+                  <span className="font-mono">/supabase/migrations/</span> to unlock automatic Super Admin provisioning for{' '}
+                  <span className="font-mono">mr.eli@gmail.com</span>.
+                </>
+              )}
+            </p>
+          </div>
+        )}
+
+        {systemStatus?.supabaseAdminConfigured && systemStatus.migrationsApplied === false && (
+          <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900 space-y-1.5">
+            <p className="font-bold flex items-center gap-1.5">
+              <AlertCircle className="h-4 w-4 text-amber-700" aria-hidden="true" />
+              Database Migrations Required
+            </p>
+            <p className="leading-relaxed">
+              Run <span className="font-mono">/supabase/migrations/001_initial_schema.sql</span> and{' '}
+              <span className="font-mono">/supabase/migrations/002_rls_and_functions.sql</span> in your Supabase SQL Editor before provisioning or signing in.
             </p>
           </div>
         )}
@@ -279,9 +322,54 @@ export const PortalLoginPage: React.FC<{ portal: PortalKind }> = ({ portal }) =>
               </div>
             )}
 
+            {session && (authError || showRoleMismatch) && (
+              <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 space-y-2">
+                <p className="font-bold">
+                  Signed in as {signedInEmail || session.user.email}
+                </p>
+                <p className="leading-relaxed">
+                  {authError ||
+                    `This account (${roles.join(', ')}) does not have access to the ${meta.title}.`}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => signOut()}
+                  className="rounded-md border border-amber-400 bg-white px-2.5 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                >
+                  Sign Out & Switch Account
+                </button>
+              </div>
+            )}
+
             {error && (
-              <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
-                {error}
+              <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-800 space-y-1.5">
+                <p className="font-semibold">{error}</p>
+                {isInvalidCreds && (
+                  <p className="leading-relaxed text-rose-700">
+                    {!systemStatus?.supabaseAdminConfigured ? (
+                      <>
+                        Supabase Auth did not find a matching confirmed user/password for this email. Add{' '}
+                        <span className="font-mono">SUPABASE_SERVICE_ROLE_KEY</span> in Secrets to unlock one-time Super Admin provisioning on{' '}
+                        <Link to="/super-admin/login" className="underline font-semibold">
+                          /super-admin/login
+                        </Link>
+                        , or create and confirm <span className="font-mono">mr.eli@gmail.com</span> inside Supabase Dashboard (Authentication → Users).
+                      </>
+                    ) : !systemStatus.hasSuperAdmin ? (
+                      <>
+                        No Super Admin account has been provisioned yet. Complete the one-time setup on{' '}
+                        <Link to="/super-admin/login" className="underline font-semibold">
+                          /super-admin/login
+                        </Link>{' '}
+                        using <span className="font-mono">mr.eli@gmail.com</span> first.
+                      </>
+                    ) : (
+                      <>
+                        Verify the email/phone and password match your confirmed user in Supabase Authentication → Users.
+                      </>
+                    )}
+                  </p>
+                )}
               </div>
             )}
 

@@ -43,6 +43,7 @@ publicRouter.get('/status', async (_req, res) => {
     supabaseAdminConfigured: isSupabaseAdminConfigured(),
     hasSuperAdmin,
     organizationId,
+    migrationsApplied: Boolean(organizationId),
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
     moolreConfigured: moolre.configured,
     moolreMissing: moolre.missing,
