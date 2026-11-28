@@ -1,0 +1,6 @@
+{
+  "name": "Efadzinam Borborbor Band",
+  "description": "Amenuveve — Official Cultural Organization Management & Performance Booking Platform for Efadzinam Borborbor Band.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

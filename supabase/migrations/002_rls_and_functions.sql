@@ -1,0 +1,405 @@
+-- ============================================================================
+-- Efadzinam Borborbor Band ("Amenuveve")
+-- Migration 002: Row Level Security (RLS), RBAC Helpers, Storage & Realtime
+-- ============================================================================
+
+-- Helper Functions (SECURITY DEFINER for clean, non-recursive RLS evaluation)
+CREATE OR REPLACE FUNCTION public.current_org_id()
+RETURNS UUID
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT organization_id FROM public.profiles WHERE id = auth.uid() LIMIT 1;
+$$;
+
+CREATE OR REPLACE FUNCTION public.has_role(target_role TEXT)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.user_roles ur
+    JOIN public.roles r ON r.id = ur.role_id
+    JOIN public.profiles p ON p.id = ur.user_id
+    WHERE ur.user_id = auth.uid()
+      AND p.status = 'active'
+      AND r.slug = target_role
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.has_permission(target_perm TEXT)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT
+    public.has_role('super_admin')
+    OR EXISTS (
+      SELECT 1
+      FROM public.user_roles ur
+      JOIN public.role_permissions rp ON rp.role_id = ur.role_id
+      JOIN public.permissions perm ON perm.id = rp.permission_id
+      JOIN public.profiles p ON p.id = ur.user_id
+      WHERE ur.user_id = auth.uid()
+        AND p.status = 'active'
+        AND perm.code = target_perm
+    )
+    OR EXISTS (
+      SELECT 1
+      FROM public.executive_positions ep
+      JOIN public.profiles p ON p.id = ep.user_id
+      WHERE ep.user_id = auth.uid()
+        AND ep.is_active = TRUE
+        AND p.status = 'active'
+        AND ep.custom_permissions ? target_perm
+    );
+$$;
+
+CREATE OR REPLACE FUNCTION public.is_department_head_of(dept_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.departments d
+    WHERE d.id = dept_id AND d.head_user_id = auth.uid()
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.is_member_of_department(dept_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.department_members dm
+    WHERE dm.department_id = dept_id AND dm.user_id = auth.uid()
+  );
+$$;
+
+-- Enable RLS on ALL tables
+ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE organization_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE integration_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE roles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE permissions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE role_permissions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE user_roles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE executive_positions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE departments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE department_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE membership_categories ENABLE ROW LEVEL SECURITY;
+ALTER TABLE members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rehearsals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE event_assignments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE attendance ENABLE ROW LEVEL SECURITY;
+ALTER TABLE services ENABLE ROW LEVEL SECURITY;
+ALTER TABLE service_packages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE bookings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE booking_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE booking_status_history ENABLE ROW LEVEL SECURITY;
+ALTER TABLE payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE refunds ENABLE ROW LEVEL SECURITY;
+ALTER TABLE financial_transactions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE expenses ENABLE ROW LEVEL SECURITY;
+ALTER TABLE contributions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE dues ENABLE ROW LEVEL SECURITY;
+ALTER TABLE announcements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE notifications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE documents ENABLE ROW LEVEL SECURITY;
+ALTER TABLE media_assets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE knowledge_documents ENABLE ROW LEVEL SECURITY;
+ALTER TABLE knowledge_chunks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ai_conversations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ai_messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sms_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
+
+-- Public Read Policies (Strictly published/non-sensitive content only)
+CREATE POLICY "Public read organizations" ON organizations FOR SELECT USING (TRUE);
+CREATE POLICY "Public read organization settings" ON organization_settings FOR SELECT USING (TRUE);
+CREATE POLICY "Public read published services" ON services FOR SELECT USING (status = 'published' OR organization_id = public.current_org_id());
+CREATE POLICY "Public read active service packages" ON service_packages FOR SELECT USING (
+  is_active = TRUE AND EXISTS (SELECT 1 FROM services s WHERE s.id = service_id AND s.status = 'published')
+  OR organization_id = public.current_org_id()
+);
+CREATE POLICY "Public read published departments" ON departments FOR SELECT USING (is_public = TRUE AND status = 'active' OR organization_id = public.current_org_id());
+CREATE POLICY "Public read published events" ON events FOR SELECT USING (is_public = TRUE OR organization_id = public.current_org_id());
+CREATE POLICY "Public read published media" ON media_assets FOR SELECT USING (is_published = TRUE OR organization_id = public.current_org_id());
+CREATE POLICY "Public read public documents" ON documents FOR SELECT USING (access_level = 'public');
+CREATE POLICY "Public read public announcements" ON announcements FOR SELECT USING (audience = 'public' OR organization_id = public.current_org_id());
+
+-- Super Admin & Internal Policies
+CREATE POLICY "Org settings update super admin" ON organization_settings FOR ALL USING (organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('settings.manage')));
+CREATE POLICY "Integration settings super admin" ON integration_settings FOR ALL USING (organization_id = public.current_org_id() AND public.has_role('super_admin'));
+
+CREATE POLICY "Profiles read own or authorized" ON profiles FOR SELECT USING (
+  id = auth.uid()
+  OR (organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_role('executive') OR public.has_role('department_head')))
+);
+CREATE POLICY "Profiles update self limited or super admin" ON profiles FOR UPDATE USING (
+  id = auth.uid() OR (organization_id = public.current_org_id() AND public.has_role('super_admin'))
+);
+
+CREATE POLICY "Roles read org" ON roles FOR SELECT USING (organization_id = public.current_org_id());
+CREATE POLICY "Roles manage super admin" ON roles FOR ALL USING (organization_id = public.current_org_id() AND public.has_role('super_admin'));
+CREATE POLICY "Permissions read all" ON permissions FOR SELECT USING (auth.uid() IS NOT NULL);
+CREATE POLICY "Role permissions read org" ON role_permissions FOR SELECT USING (auth.uid() IS NOT NULL);
+CREATE POLICY "Role permissions manage super admin" ON role_permissions FOR ALL USING (public.has_role('super_admin'));
+
+CREATE POLICY "User roles read self or admin" ON user_roles FOR SELECT USING (
+  user_id = auth.uid() OR (organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_role('executive')))
+);
+CREATE POLICY "User roles manage super admin" ON user_roles FOR ALL USING (organization_id = public.current_org_id() AND public.has_role('super_admin'));
+
+CREATE POLICY "Executive positions read org" ON executive_positions FOR SELECT USING (organization_id = public.current_org_id());
+CREATE POLICY "Executive positions manage super admin" ON executive_positions FOR ALL USING (organization_id = public.current_org_id() AND public.has_role('super_admin'));
+
+CREATE POLICY "Departments manage super admin" ON departments FOR ALL USING (organization_id = public.current_org_id() AND public.has_role('super_admin'));
+CREATE POLICY "Department members read" ON department_members FOR SELECT USING (
+  user_id = auth.uid()
+  OR (organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_role('executive') OR public.is_department_head_of(department_id)))
+);
+CREATE POLICY "Department members manage" ON department_members FOR ALL USING (
+  organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.is_department_head_of(department_id))
+);
+
+CREATE POLICY "Membership categories read org" ON membership_categories FOR SELECT USING (organization_id = public.current_org_id());
+CREATE POLICY "Membership categories manage super admin" ON membership_categories FOR ALL USING (organization_id = public.current_org_id() AND public.has_role('super_admin'));
+
+CREATE POLICY "Members read self or authorized" ON members FOR SELECT USING (
+  user_id = auth.uid()
+  OR (organization_id = public.current_org_id() AND (
+    public.has_role('super_admin')
+    OR public.has_role('executive')
+    OR (primary_department_id IS NOT NULL AND public.is_department_head_of(primary_department_id))
+  ))
+);
+CREATE POLICY "Members manage super admin" ON members FOR ALL USING (organization_id = public.current_org_id() AND public.has_role('super_admin'));
+
+CREATE POLICY "Events manage leadership or dept head" ON events FOR ALL USING (
+  organization_id = public.current_org_id() AND (
+    public.has_role('super_admin')
+    OR public.has_permission('events.manage')
+    OR (department_id IS NOT NULL AND public.is_department_head_of(department_id))
+  )
+);
+CREATE POLICY "Rehearsals read org" ON rehearsals FOR SELECT USING (organization_id = public.current_org_id());
+CREATE POLICY "Rehearsals manage" ON rehearsals FOR ALL USING (
+  organization_id = public.current_org_id() AND (
+    public.has_role('super_admin')
+    OR public.has_permission('events.manage')
+    OR (department_id IS NOT NULL AND public.is_department_head_of(department_id))
+  )
+);
+CREATE POLICY "Event assignments read org" ON event_assignments FOR SELECT USING (organization_id = public.current_org_id());
+CREATE POLICY "Event assignments manage" ON event_assignments FOR ALL USING (
+  organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('events.manage'))
+);
+
+CREATE POLICY "Attendance read self or authorized" ON attendance FOR SELECT USING (
+  EXISTS (SELECT 1 FROM members m WHERE m.id = member_id AND m.user_id = auth.uid())
+  OR (organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('attendance.manage') OR public.has_role('department_head')))
+);
+CREATE POLICY "Attendance manage authorized" ON attendance FOR ALL USING (
+  organization_id = public.current_org_id() AND (
+    public.has_role('super_admin')
+    OR public.has_permission('attendance.manage')
+    OR EXISTS (
+      SELECT 1 FROM events e WHERE e.id = event_id AND e.department_id IS NOT NULL AND public.is_department_head_of(e.department_id)
+    )
+  )
+);
+
+CREATE POLICY "Services manage admin" ON services FOR ALL USING (
+  organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('services.manage'))
+);
+CREATE POLICY "Service packages manage admin" ON service_packages FOR ALL USING (
+  organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('services.manage'))
+);
+
+-- Bookings, Payments & Financials (Never publicly readable as a list!)
+CREATE POLICY "Bookings read authorized" ON bookings FOR SELECT USING (
+  organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('bookings.view') OR public.has_role('executive'))
+);
+CREATE POLICY "Bookings manage authorized" ON bookings FOR UPDATE USING (
+  organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('bookings.approve'))
+);
+CREATE POLICY "Booking items read authorized" ON booking_items FOR SELECT USING (
+  EXISTS (SELECT 1 FROM bookings b WHERE b.id = booking_id AND b.organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('bookings.view') OR public.has_role('executive')))
+);
+CREATE POLICY "Booking history read authorized" ON booking_status_history FOR SELECT USING (
+  organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('bookings.view') OR public.has_role('executive'))
+);
+
+CREATE POLICY "Payments read finance authorized" ON payments FOR SELECT USING (
+  organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('finance.view'))
+);
+CREATE POLICY "Refunds manage finance authorized" ON refunds FOR ALL USING (
+  organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('finance.manage'))
+);
+CREATE POLICY "Financial tx read finance authorized" ON financial_transactions FOR SELECT USING (
+  organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('finance.view'))
+);
+CREATE POLICY "Financial tx manage finance authorized" ON financial_transactions FOR INSERT WITH CHECK (
+  organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('finance.manage'))
+);
+CREATE POLICY "Expenses manage finance authorized" ON expenses FOR ALL USING (
+  organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('finance.manage'))
+);
+CREATE POLICY "Contributions manage finance authorized" ON contributions FOR ALL USING (
+  organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('finance.manage'))
+);
+CREATE POLICY "Dues read self or finance authorized" ON dues FOR SELECT USING (
+  EXISTS (SELECT 1 FROM members m WHERE m.id = member_id AND m.user_id = auth.uid())
+  OR (organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('finance.view')))
+);
+CREATE POLICY "Dues manage finance authorized" ON dues FOR ALL USING (
+  organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('finance.manage'))
+);
+
+CREATE POLICY "Announcements manage authorized" ON announcements FOR ALL USING (
+  organization_id = public.current_org_id() AND (
+    public.has_role('super_admin')
+    OR public.has_permission('announcements.manage')
+    OR (department_id IS NOT NULL AND public.is_department_head_of(department_id))
+  )
+);
+
+CREATE POLICY "Notifications read own" ON notifications FOR SELECT USING (user_id = auth.uid());
+CREATE POLICY "Notifications update own" ON notifications FOR UPDATE USING (user_id = auth.uid());
+
+CREATE POLICY "Documents read by access level" ON documents FOR SELECT USING (
+  access_level = 'public'
+  OR (organization_id = public.current_org_id() AND (
+    public.has_role('super_admin')
+    OR (access_level = 'members')
+    OR (access_level = 'executives' AND public.has_role('executive'))
+    OR (access_level = 'department' AND department_id IS NOT NULL AND (public.is_member_of_department(department_id) OR public.is_department_head_of(department_id)))
+  ))
+);
+CREATE POLICY "Documents manage authorized" ON documents FOR ALL USING (
+  organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('documents.manage'))
+);
+
+CREATE POLICY "Media assets manage authorized" ON media_assets FOR ALL USING (
+  organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('media.manage'))
+);
+
+CREATE POLICY "Knowledge docs manage super admin" ON knowledge_documents FOR ALL USING (
+  organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('knowledge.manage'))
+);
+CREATE POLICY "Knowledge chunks manage super admin" ON knowledge_chunks FOR ALL USING (
+  organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('knowledge.manage'))
+);
+
+CREATE POLICY "SMS logs read admin" ON sms_logs FOR SELECT USING (
+  organization_id = public.current_org_id() AND (public.has_role('super_admin') OR public.has_permission('notifications.manage'))
+);
+CREATE POLICY "Audit logs read super admin" ON audit_logs FOR SELECT USING (
+  organization_id = public.current_org_id() AND public.has_role('super_admin')
+);
+
+-- Storage Buckets
+INSERT INTO storage.buckets (id, name, public)
+VALUES
+  ('member-avatars', 'member-avatars', true),
+  ('organization-media', 'organization-media', true),
+  ('organization-documents', 'organization-documents', false),
+  ('knowledge-files', 'knowledge-files', false)
+ON CONFLICT (id) DO NOTHING;
+
+-- Realtime Publication
+ALTER PUBLICATION supabase_realtime ADD TABLE bookings;
+ALTER PUBLICATION supabase_realtime ADD TABLE payments;
+ALTER PUBLICATION supabase_realtime ADD TABLE notifications;
+ALTER PUBLICATION supabase_realtime ADD TABLE announcements;
+ALTER PUBLICATION supabase_realtime ADD TABLE events;
+ALTER PUBLICATION supabase_realtime ADD TABLE attendance;
+ALTER PUBLICATION supabase_realtime ADD TABLE services;
+ALTER PUBLICATION supabase_realtime ADD TABLE members;
+ALTER PUBLICATION supabase_realtime ADD TABLE financial_transactions;
+
+-- Seed Core Organization Identity (Efadzinam Borborbor Band - Amenuveve) & System Roles/Permissions
+-- NOTE: Zero fake members, bookings, services, or financial records are seeded.
+INSERT INTO organizations (name, slug, tagline, logo_url)
+VALUES (
+  'Efadzinam Borborbor Band',
+  'amenuveve',
+  'Amenuveve',
+  '/assets/aistudio/logo_13648353.jpg'
+)
+ON CONFLICT (slug) DO NOTHING;
+
+INSERT INTO organization_settings (organization_id)
+SELECT id FROM organizations WHERE slug = 'amenuveve'
+ON CONFLICT (organization_id) DO NOTHING;
+
+INSERT INTO integration_settings (organization_id)
+SELECT id FROM organizations WHERE slug = 'amenuveve'
+ON CONFLICT (organization_id) DO NOTHING;
+
+INSERT INTO permissions (code, module, description) VALUES
+  ('accounts.manage', 'Accounts', 'Create, update, and suspend internal accounts'),
+  ('roles.manage', 'Security', 'Manage roles and assign permissions'),
+  ('departments.manage', 'Departments', 'Create and administer departments'),
+  ('members.manage', 'Members', 'Register members and update member records'),
+  ('events.manage', 'Events', 'Schedule and update events and rehearsals'),
+  ('attendance.manage', 'Attendance', 'Record and review attendance'),
+  ('services.manage', 'Services', 'Create, edit, and publish performance services and packages'),
+  ('bookings.view', 'Bookings', 'View performance bookings'),
+  ('bookings.approve', 'Bookings', 'Approve, reject, and manage performance bookings'),
+  ('finance.view', 'Finance', 'View financial statements, revenue, and dues'),
+  ('finance.manage', 'Finance', 'Record expenses, dues, contributions, and refunds'),
+  ('media.manage', 'Cultural Library', 'Manage cultural heritage media and public gallery'),
+  ('documents.manage', 'Documents', 'Upload and manage organizational documents'),
+  ('announcements.manage', 'Communication', 'Publish organizational announcements'),
+  ('notifications.manage', 'Communication', 'Review SMS and notification logs'),
+  ('knowledge.manage', 'AI Concierge', 'Upload and manage AI knowledge base documents'),
+  ('reports.view', 'Reports', 'View organizational analytics and reports'),
+  ('settings.manage', 'Settings', 'Update organization settings'),
+  ('audit.view', 'Security', 'Inspect security audit logs')
+ON CONFLICT (code) DO NOTHING;
+
+INSERT INTO roles (organization_id, slug, name, description, is_system)
+SELECT id, r.slug, r.name, r.description, TRUE
+FROM organizations o,
+(VALUES
+  ('super_admin', 'Super Admin', 'Single designated technical and organizational administrator'),
+  ('executive', 'Executive', 'Organizational leadership with configurable permissions'),
+  ('department_head', 'Department Head', 'Leads a specific department with scoped operational permissions'),
+  ('ordinary_member', 'Ordinary Member', 'Registered band member with personal portal access')
+) AS r(slug, name, description)
+WHERE o.slug = 'amenuveve'
+ON CONFLICT (organization_id, slug) DO NOTHING;
+
+-- Grant default permissions to Executive and Department Head roles (Super Admin bypasses via has_role)
+INSERT INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN (
+  'events.manage', 'attendance.manage', 'bookings.view', 'bookings.approve',
+  'services.manage', 'media.manage', 'documents.manage', 'announcements.manage', 'reports.view'
+)
+WHERE r.slug = 'executive'
+ON CONFLICT DO NOTHING;
+
+INSERT INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r
+JOIN permissions p ON p.code IN ('events.manage', 'attendance.manage', 'announcements.manage', 'reports.view')
+WHERE r.slug = 'department_head'
+ON CONFLICT DO NOTHING;
