@@ -22,21 +22,21 @@ const PORTAL_META: Record<
     subtitle: 'Single designated technical & organizational administrator sign-in.',
     redirectPath: '/super-admin/dashboard',
     identifierLabel: 'Super Admin Email',
-    identifierPlaceholder: 'admin@organization.org',
+    identifierPlaceholder: 'mr.eli@gmail.com',
   },
   admin: {
     title: 'Executive & Department Portal',
     subtitle: 'Authorized sign-in for Executive Officers and Department Heads.',
     redirectPath: '/admin/dashboard',
     identifierLabel: 'Email or Phone Number',
-    identifierPlaceholder: 'executive@organization.org or 024XXXXXXX',
+    identifierPlaceholder: 'Enter email or 024XXXXXXX',
   },
   member: {
     title: 'Ordinary Member Portal',
     subtitle: 'Sign in with the credentials issued by your Super Admin.',
     redirectPath: '/member/dashboard',
     identifierLabel: 'Registered Email or Phone Number',
-    identifierPlaceholder: '024XXXXXXX or member@organization.org',
+    identifierPlaceholder: 'Enter 024XXXXXXX or email',
   },
 };
 
@@ -53,7 +53,7 @@ export const PortalLoginPage: React.FC<{ portal: PortalKind }> = ({ portal }) =>
 
   // One-time Super Admin provisioning state (only active when 0 super_admin accounts exist)
   const [setupName, setSetupName] = useState('');
-  const [setupEmail, setSetupEmail] = useState('');
+  const [setupEmail, setSetupEmail] = useState('mr.eli@gmail.com');
   const [setupPhone, setSetupPhone] = useState('');
   const [setupPassword, setSetupPassword] = useState('');
   const [setupToken, setSetupToken] = useState('');
@@ -217,13 +217,13 @@ export const PortalLoginPage: React.FC<{ portal: PortalKind }> = ({ portal }) =>
 
             <div>
               <label htmlFor="sa-pass" className="block text-xs font-semibold text-slate-700">
-                Strong Password (min 10 chars) *
+                Strong Password (min 8 chars) *
               </label>
               <input
                 id="sa-pass"
                 type="password"
                 required
-                minLength={10}
+                minLength={8}
                 value={setupPassword}
                 onChange={(e) => setSetupPassword(e.target.value)}
                 className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-[#006D77] focus:outline-none"

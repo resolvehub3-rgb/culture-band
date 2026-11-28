@@ -1,5 +1,9 @@
 import type { NextFunction, Request, Response } from 'express';
-import { getSupabaseAdmin } from './supabaseAdmin';
+import { getPrimaryOrganizationId, getSupabaseAdmin } from './supabaseAdmin';
+
+const DESIGNATED_SUPER_ADMIN_EMAIL = (process.env.SUPER_ADMIN_EMAIL || 'mr.eli@gmail.com')
+  .trim()
+  .toLowerCase();
 
 export interface AuthenticatedContext {
   userId: string;
@@ -36,11 +40,62 @@ export async function requireAuth(req: AuthedRequest, res: Response, next: NextF
   }
 
   const userId = userRes.user.id;
-  const { data: profile, error: profErr } = await admin
+  const authEmail = (userRes.user.email || '').trim().toLowerCase();
+
+  let { data: profile, error: profErr } = await admin
     .from('profiles')
     .select('id, organization_id, full_name, email, status')
     .eq('id', userId)
     .maybeSingle();
+
+  // If the designated main Super Admin signed in via Supabase Auth directly before bootstrap,
+  // securely claim the single super_admin seat once (only when 0 super_admins exist).
+  if (!profile && authEmail === DESIGNATED_SUPER_ADMIN_EMAIL) {
+    const orgId = await getPrimaryOrganizationId(admin);
+    if (orgId) {
+      const { data: superRole } = await admin
+        .from('roles')
+        .select('id')
+        .eq('organization_id', orgId)
+        .eq('slug', 'super_admin')
+        .maybeSingle();
+
+      if (superRole) {
+        const { count } = await admin
+          .from('user_roles')
+          .select('id', { count: 'exact', head: true })
+          .eq('role_id', superRole.id);
+
+        if ((count ?? 0) === 0) {
+          const fullName =
+            String(userRes.user.user_metadata?.full_name || '').trim() || 'Super Admin';
+          await admin.from('profiles').upsert({
+            id: userId,
+            organization_id: orgId,
+            full_name: fullName,
+            email: authEmail,
+            status: 'active',
+          });
+          await admin.from('user_roles').upsert(
+            {
+              organization_id: orgId,
+              user_id: userId,
+              role_id: superRole.id,
+              assigned_by: userId,
+            },
+            { onConflict: 'user_id,role_id' }
+          );
+          const refreshed = await admin
+            .from('profiles')
+            .select('id, organization_id, full_name, email, status')
+            .eq('id', userId)
+            .maybeSingle();
+          profile = refreshed.data;
+          profErr = refreshed.error;
+        }
+      }
+    }
+  }
 
   if (profErr || !profile) {
     return res.status(403).json({ error: 'User profile not provisioned in organization.' });

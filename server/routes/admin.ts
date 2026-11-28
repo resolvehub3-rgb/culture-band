@@ -21,6 +21,10 @@ import { normalizeGhanaPhone } from '../../src/utils/bookingValidation';
 
 export const adminRouter = Router();
 
+const DESIGNATED_SUPER_ADMIN_EMAIL = (process.env.SUPER_ADMIN_EMAIL || 'mr.eli@gmail.com')
+  .trim()
+  .toLowerCase();
+
 /**
  * One-time initial Super Admin bootstrap route.
  * Permanently locks itself as soon as 1 super_admin account exists.
@@ -75,12 +79,19 @@ adminRouter.post('/bootstrap-super-admin', async (req, res) => {
   const phone = String(req.body?.phone || '').trim();
   const password = String(req.body?.password || '');
 
-  if (fullName.length < 2 || !email.includes('@') || password.length < 10) {
+  if (fullName.length < 2 || !email.includes('@') || password.length < 8) {
     return res.status(400).json({
-      error: 'Full name, valid email, and a strong password (minimum 10 characters) are required.',
+      error: 'Full name, valid email, and a strong password (minimum 8 characters) are required.',
     });
   }
 
+  if (email !== DESIGNATED_SUPER_ADMIN_EMAIL) {
+    return res.status(403).json({
+      error: `Only the designated Super Admin email (${DESIGNATED_SUPER_ADMIN_EMAIL}) may claim root authority.`,
+    });
+  }
+
+  let uid: string | null = null;
   const { data: createdAuth, error: authErr } = await admin.auth.admin.createUser({
     email,
     password,
@@ -88,12 +99,21 @@ adminRouter.post('/bootstrap-super-admin', async (req, res) => {
     user_metadata: { full_name: fullName },
   });
 
-  if (authErr || !createdAuth?.user) {
+  if (createdAuth?.user) {
+    uid = createdAuth.user.id;
+  } else if (authErr?.message?.toLowerCase().includes('already')) {
+    const { data: listed } = await admin.auth.admin.listUsers({ perPage: 200 });
+    const existing = listed?.users?.find((u) => u.email?.toLowerCase() === email);
+    if (existing) {
+      uid = existing.id;
+    }
+  }
+
+  if (!uid) {
     return res.status(400).json({ error: authErr?.message || 'Failed to create Super Admin auth user.' });
   }
 
-  const uid = createdAuth.user.id;
-  await admin.from('profiles').insert({
+  await admin.from('profiles').upsert({
     id: uid,
     organization_id: orgId,
     full_name: fullName,
@@ -102,12 +122,15 @@ adminRouter.post('/bootstrap-super-admin', async (req, res) => {
     status: 'active',
   });
 
-  await admin.from('user_roles').insert({
-    organization_id: orgId,
-    user_id: uid,
-    role_id: superRole.id,
-    assigned_by: uid,
-  });
+  await admin.from('user_roles').upsert(
+    {
+      organization_id: orgId,
+      user_id: uid,
+      role_id: superRole.id,
+      assigned_by: uid,
+    },
+    { onConflict: 'user_id,role_id' }
+  );
 
   await writeAuditLog(admin, {
     organizationId: orgId,
@@ -330,6 +353,10 @@ adminRouter.patch('/accounts/:userId/status', requireAuth, requireRole('super_ad
 
   if (!['active', 'suspended', 'inactive'].includes(status)) {
     return res.status(400).json({ error: 'Invalid status value.' });
+  }
+
+  if (targetUserId === auth.userId && status !== 'active') {
+    return res.status(400).json({ error: 'The designated Super Admin account cannot be suspended.' });
   }
 
   await admin

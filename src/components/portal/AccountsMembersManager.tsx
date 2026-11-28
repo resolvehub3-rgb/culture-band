@@ -32,7 +32,7 @@ export const AccountsMembersManager: React.FC<{
   filterRole?: 'all' | 'executive' | 'ordinary_member';
   canCreate?: boolean;
 }> = ({ filterRole = 'all', canCreate = true }) => {
-  const { organizationId, hasRole, headDepartmentIds, roles } = useAuth();
+  const { organizationId, userId, hasRole, headDepartmentIds, roles } = useAuth();
   const [rows, setRows] = useState<AccountRow[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [loading, setLoading] = useState(true);
@@ -65,38 +65,68 @@ export const AccountsMembersManager: React.FC<{
   const isDeptHeadOnly =
     !isSuperAdmin && !roles.includes('executive') && roles.includes('department_head');
 
-  const loadData = useCallback(async () => {
-    const supabase = getSupabaseClient();
-    if (!supabase || !organizationId) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    let q = supabase
-      .from('members')
-      .select(
-        'id, user_id, membership_code, membership_status, membership_date, primary_department_id, profiles(id, full_name, email, phone, avatar_url, status), departments(name)'
-      )
-      .eq('organization_id', organizationId)
-      .order('created_at', { ascending: false });
+  const loadData = useCallback(
+    async (silent = false) => {
+      const supabase = getSupabaseClient();
+      if (!supabase || !organizationId) {
+        setLoading(false);
+        return;
+      }
+      if (!silent) {
+        setLoading(true);
+      }
+      let q = supabase
+        .from('members')
+        .select(
+          'id, user_id, membership_code, membership_status, membership_date, primary_department_id, profiles(id, full_name, email, phone, avatar_url, status), departments(name)'
+        )
+        .eq('organization_id', organizationId)
+        .order('created_at', { ascending: false });
 
-    if (isDeptHeadOnly && headDepartmentIds.length > 0) {
-      q = q.in('primary_department_id', headDepartmentIds);
-    }
+      if (isDeptHeadOnly && headDepartmentIds.length > 0) {
+        q = q.in('primary_department_id', headDepartmentIds);
+      }
 
-    const [membersRes, deptsRes] = await Promise.all([
-      q,
-      supabase.from('departments').select('*').eq('organization_id', organizationId).order('name'),
-    ]);
+      const [membersRes, deptsRes] = await Promise.all([
+        q,
+        supabase.from('departments').select('*').eq('organization_id', organizationId).order('name'),
+      ]);
 
-    setRows((membersRes.data || []) as unknown as AccountRow[]);
-    setDepartments((deptsRes.data || []) as Department[]);
-    setLoading(false);
-  }, [organizationId, isDeptHeadOnly, headDepartmentIds]);
+      setRows((membersRes.data || []) as unknown as AccountRow[]);
+      setDepartments((deptsRes.data || []) as Department[]);
+      if (!silent) {
+        setLoading(false);
+      }
+    },
+    [organizationId, isDeptHeadOnly, headDepartmentIds]
+  );
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    const supabase = getSupabaseClient();
+    if (!supabase || !organizationId) return;
+
+    const channel = supabase
+      .channel(`accounts-members-realtime-${organizationId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'members', filter: `organization_id=eq.${organizationId}` },
+        () => loadData(true)
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'profiles', filter: `organization_id=eq.${organizationId}` },
+        () => loadData(true)
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [organizationId, loadData]);
 
   const handleCreateAccount = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -283,23 +313,27 @@ export const AccountsMembersManager: React.FC<{
                   </td>
                   {isSuperAdmin && (
                     <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => setConfirmToggle(row)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                      >
-                        {row.profiles?.status === 'active' ? (
-                          <>
-                            <ShieldOff className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
-                            Suspend
-                          </>
-                        ) : (
-                          <>
-                            <UserCheck className="h-3.5 w-3.5 text-[#00B894]" aria-hidden="true" />
-                            Activate
-                          </>
-                        )}
-                      </button>
+                      {row.user_id !== userId ? (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmToggle(row)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          {row.profiles?.status === 'active' ? (
+                            <>
+                              <ShieldOff className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
+                              Suspend
+                            </>
+                          ) : (
+                            <>
+                              <UserCheck className="h-3.5 w-3.5 text-[#00B894]" aria-hidden="true" />
+                              Activate
+                            </>
+                          )}
+                        </button>
+                      ) : (
+                        <span className="text-xs font-semibold text-[#006D77]">Primary Admin</span>
+                      )}
                     </td>
                   )}
                 </tr>

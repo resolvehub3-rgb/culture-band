@@ -63,8 +63,8 @@ export const DashboardOverview: React.FC<{ portalMode: 'super_admin' | 'admin' }
       return;
     }
 
-    const load = async () => {
-      setLoading(true);
+    const load = async (silent = false) => {
+      if (!silent) setLoading(true);
       let membersQuery = supabase
         .from('members')
         .select('id, membership_status, primary_department_id')
@@ -148,6 +148,44 @@ export const DashboardOverview: React.FC<{ portalMode: 'super_admin' | 'admin' }
     };
 
     load();
+
+    const channel = supabase
+      .channel(`dashboard-overview-realtime-${organizationId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'members', filter: `organization_id=eq.${organizationId}` },
+        () => load(true)
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'departments', filter: `organization_id=eq.${organizationId}` },
+        () => load(true)
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'bookings', filter: `organization_id=eq.${organizationId}` },
+        () => load(true)
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'events', filter: `organization_id=eq.${organizationId}` },
+        () => load(true)
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'financial_transactions',
+          filter: `organization_id=eq.${organizationId}`,
+        },
+        () => load(true)
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, [organizationId, canViewFinance, isDeptHeadOnly, headDepartmentIds]);
 
   return (
