@@ -25,6 +25,7 @@ import { DashboardOverview } from '../../components/portal/DashboardOverview';
 import { AccountsMembersManager } from '../../components/portal/AccountsMembersManager';
 import { DepartmentsManager } from '../../components/portal/DepartmentsManager';
 import { ServicesManager } from '../../components/portal/ServicesManager';
+import { GalleryManager } from '../../components/portal/GalleryManager';
 import { BookingsManager } from '../../components/portal/BookingsManager';
 import { EventsAttendanceManager } from '../../components/portal/EventsAttendanceManager';
 import { FinanceManager } from '../../components/portal/FinanceManager';
@@ -191,7 +192,7 @@ export const AdminPortal: React.FC = () => {
     }
 
     items.push(
-      { to: '/admin/cultural-library', label: 'Cultural Library', icon: ImageIcon },
+      { to: '/admin/cultural-library', label: 'Gallery & Library', icon: ImageIcon },
       { to: '/admin/documents', label: 'Documents', icon: FileText },
       { to: '/admin/announcements', label: 'Announcements', icon: Megaphone },
       { to: '/admin/reports', label: 'Reports', icon: BarChart3 },
@@ -223,7 +224,7 @@ export const AdminPortal: React.FC = () => {
         <Route path="bookings" element={<BookingsManager />} />
         <Route path="services" element={<ServicesManager />} />
         <Route path="finance" element={<FinanceManager />} />
-        <Route path="cultural-library" element={<ContentCommunicationManager mode="media" />} />
+        <Route path="cultural-library" element={<GalleryManager />} />
         <Route path="documents" element={<ContentCommunicationManager mode="documents" />} />
         <Route path="announcements" element={<ContentCommunicationManager mode="announcements" />} />
         <Route path="reports" element={<ReportsAnalyticsView />} />

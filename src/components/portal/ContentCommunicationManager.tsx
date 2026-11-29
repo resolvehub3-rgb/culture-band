@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { FileText, Image as ImageIcon, Megaphone, MessageSquare, Plus } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { useOrganization } from '../../contexts/OrganizationContext';
 import { getSupabaseClient } from '../../lib/supabase';
 import { EmptyState } from '../ui/EmptyState';
 import { Modal } from '../ui/Modal';
@@ -10,6 +11,7 @@ export const ContentCommunicationManager: React.FC<{
   mode: 'media' | 'documents' | 'announcements' | 'sms';
 }> = ({ mode }) => {
   const { organizationId, userId } = useAuth();
+  const { refreshPublicData } = useOrganization();
   const [items, setItems] = useState<Array<Record<string, unknown>>>([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
@@ -52,8 +54,35 @@ export const ContentCommunicationManager: React.FC<{
   }, [organizationId, mode]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    void load();
+
+    const supabase = getSupabaseClient();
+    if (!supabase || !organizationId) return;
+
+    const table =
+      mode === 'media'
+        ? 'media_assets'
+        : mode === 'documents'
+        ? 'documents'
+        : mode === 'announcements'
+        ? 'announcements'
+        : 'sms_logs';
+
+    const channel = supabase
+      .channel(`portal-cc-${table}-${organizationId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table, filter: `organization_id=eq.${organizationId}` },
+        () => {
+          void load();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [load, mode, organizationId]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -133,6 +162,9 @@ export const ContentCommunicationManager: React.FC<{
       setDescription('');
       setFileObj(null);
       await load();
+      if (mode === 'announcements' || mode === 'media') {
+        await refreshPublicData();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save item.');
     } finally {

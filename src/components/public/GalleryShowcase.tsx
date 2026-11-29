@@ -10,12 +10,22 @@ import {
 } from 'motion/react';
 import { Expand, Image as ImageIcon, Play } from 'lucide-react';
 import { useOrganization } from '../../contexts/OrganizationContext';
+import { getSupabaseClient } from '../../lib/supabase';
 import type { MediaAsset } from '../../types/database';
+import {
+  filterGalleryMedia,
+  getGalleryCategories,
+  isVisualMediaAsset,
+  normalizeMediaAssets,
+  ORGANIZATION_MEDIA_BUCKET,
+} from '../../utils/galleryMedia';
 import {
   CULTURAL_EASE,
   EditorialReveal,
   ParallaxLayer,
   StaggerHeadline,
+  StaggeredReveal,
+  StaggeredRevealItem,
 } from './MotionPrimitives';
 import {
   CulturalRhythmRings,
@@ -116,17 +126,6 @@ const GalleryMediaCard: React.FC<GalleryCardProps> = ({ item, index, onOpen }) =
 
   return (
     <motion.figure
-      layout
-      initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: 24, scale: 0.98 }}
-      whileInView={prefersReduced ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
-      exit={prefersReduced ? { opacity: 0 } : { opacity: 0, scale: 0.95 }}
-      viewport={{ once: true, amount: 'some' }}
-      transition={{
-        duration: 0.52,
-        delay: prefersReduced ? 0 : Math.min((index % 6) * 0.055, 0.28),
-        ease: CULTURAL_EASE,
-        layout: { duration: 0.36, ease: CULTURAL_EASE },
-      }}
       onPointerMove={handlePointerMove}
       onMouseEnter={handleEnter}
       onMouseLeave={handleLeave}
@@ -139,7 +138,7 @@ const GalleryMediaCard: React.FC<GalleryCardProps> = ({ item, index, onOpen }) =
               rotateY,
             }
       }
-      className="group relative overflow-hidden rounded-2xl border border-slate-200/90 bg-white transition-colors duration-300 hover:border-[#00B894]/60 hover:shadow-lg"
+      className="group relative h-full overflow-hidden rounded-2xl border border-slate-200/90 bg-white transition-colors duration-300 hover:border-[#00B894]/60 hover:shadow-lg"
     >
       {/* Interactive teal-turquoise spotlight sweep on pointer hover */}
       {!prefersReduced && (
@@ -314,18 +313,22 @@ export const GalleryShowcase: React.FC = () => {
   const [category, setCategory] = useState('All');
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
-  const visualMedia = useMemo(
-    () => media.filter((m) => m.media_type === 'image' || m.media_type === 'video'),
-    [media]
-  );
+  const visualMedia = useMemo(() => {
+    const supabase = getSupabaseClient();
+    const resolved = supabase
+      ? normalizeMediaAssets(
+          media,
+          (storagePath) =>
+            supabase.storage.from(ORGANIZATION_MEDIA_BUCKET).getPublicUrl(storagePath).data.publicUrl
+        )
+      : normalizeMediaAssets(media);
+    return resolved.filter(isVisualMediaAsset);
+  }, [media]);
 
-  const categories = useMemo(
-    () => ['All', ...Array.from(new Set(visualMedia.map((m) => m.category)))],
-    [visualMedia]
-  );
+  const categories = useMemo(() => getGalleryCategories(visualMedia), [visualMedia]);
 
   const filtered = useMemo(
-    () => visualMedia.filter((m) => category === 'All' || m.category === category),
+    () => filterGalleryMedia(visualMedia, category),
     [visualMedia, category]
   );
 
@@ -370,13 +373,16 @@ export const GalleryShowcase: React.FC = () => {
               )}
             </div>
           </EditorialReveal>
-
-          <WovenGeometricDivider className="pt-3" />
         </div>
       </section>
 
       {/* Main Archive Grid + Scroll-Linked Parallax Accent */}
       <section className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-10 pb-24 sm:py-12 space-y-8">
+        <RhythmicArcBackdrop
+          tone="dark"
+          className="pointer-events-none absolute inset-x-0 top-0 h-28 w-full opacity-55"
+        />
+
         <ParallaxLayer
           offsetPx={36}
           className="pointer-events-none absolute -left-24 top-24 hidden lg:block opacity-40"
@@ -425,26 +431,30 @@ export const GalleryShowcase: React.FC = () => {
             </div>
           )}
 
+          <WovenGeometricDivider className="relative z-10" />
+
           {filtered.length === 0 ? (
             <div className="relative z-10">
               <GalleryEmptyMotion />
             </div>
           ) : (
-            <motion.div
+            <StaggeredReveal
+              key={category}
               layout
               className="relative z-10 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3"
             >
               <AnimatePresence mode="popLayout">
                 {filtered.map((item, idx) => (
-                  <GalleryMediaCard
-                    key={item.id}
-                    item={item}
-                    index={idx}
-                    onOpen={() => setLightboxIndex(idx)}
-                  />
+                  <StaggeredRevealItem key={item.id} layout>
+                    <GalleryMediaCard
+                      item={item}
+                      index={idx}
+                      onOpen={() => setLightboxIndex(idx)}
+                    />
+                  </StaggeredRevealItem>
                 ))}
               </AnimatePresence>
-            </motion.div>
+            </StaggeredReveal>
           )}
 
           <GalleryLightboxModal

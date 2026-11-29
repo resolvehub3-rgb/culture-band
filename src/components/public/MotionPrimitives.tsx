@@ -194,3 +194,91 @@ export const ParallaxLayer: React.FC<ParallaxLayerProps> = ({
     </div>
   );
 };
+
+interface StaggeredRevealProps {
+  children: React.ReactNode;
+  className?: string;
+  staggerDelay?: number;
+  delayOffset?: number;
+  layout?: boolean;
+}
+
+/**
+ * Orchestrates staggered viewport entrances across child StaggeredRevealItem nodes.
+ */
+export const StaggeredReveal: React.FC<StaggeredRevealProps> = ({
+  children,
+  className = '',
+  staggerDelay = 0.065,
+  delayOffset = 0.04,
+  layout = false,
+}) => {
+  const prefersReduced = useReducedMotion();
+
+  if (prefersReduced) {
+    return <div className={className}>{children}</div>;
+  }
+
+  return (
+    <motion.div
+      layout={layout}
+      initial="hidden"
+      whileInView="visible"
+      viewport={{ once: true, amount: 'some' }}
+      variants={{
+        hidden: {},
+        visible: {
+          transition: {
+            staggerChildren: staggerDelay,
+            delayChildren: delayOffset,
+          },
+        },
+      }}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+};
+
+interface StaggeredRevealItemProps {
+  children: React.ReactNode;
+  className?: string;
+  distance?: number;
+  layout?: boolean;
+}
+
+/**
+ * Individual staggered child block paired with StaggeredReveal.
+ */
+export const StaggeredRevealItem: React.FC<StaggeredRevealItemProps> = ({
+  children,
+  className = '',
+  distance = 22,
+  layout = false,
+}) => {
+  const prefersReduced = useReducedMotion();
+
+  if (prefersReduced) {
+    return <div className={className}>{children}</div>;
+  }
+
+  return (
+    <motion.div
+      layout={layout}
+      variants={{
+        hidden: { opacity: 0, y: distance, scale: 0.985 },
+        visible: {
+          opacity: 1,
+          y: 0,
+          scale: 1,
+          transition: { duration: 0.56, ease: CULTURAL_EASE },
+        },
+      }}
+      exit={{ opacity: 0, scale: 0.95 }}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+};

@@ -1,6 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { apiRequest } from '../lib/api';
 import { getSupabaseClient } from '../lib/supabase';
+import {
+  normalizeMediaAssets,
+  ORGANIZATION_MEDIA_BUCKET,
+  resolveMediaAssetUrl,
+} from '../utils/galleryMedia';
 import type {
   AnnouncementRecord,
   Department,
@@ -8,6 +13,7 @@ import type {
   MediaAsset,
   Organization,
   OrganizationSettings,
+  ServicePackage,
   ServiceRecord,
 } from '../types/database';
 
@@ -75,6 +81,114 @@ export const OrganizationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     completedPerformancesCount: 0,
   });
 
+  const resolveMediaWithClient = useCallback((rows: MediaAsset[]): MediaAsset[] => {
+    const supabase = getSupabaseClient();
+    if (!supabase) return normalizeMediaAssets(rows);
+    return normalizeMediaAssets(
+      rows,
+      (storagePath) =>
+        supabase.storage.from(ORGANIZATION_MEDIA_BUCKET).getPublicUrl(storagePath).data.publicUrl
+    );
+  }, []);
+
+  const resolveServicesWithClient = useCallback((rows: ServiceRecord[]): ServiceRecord[] => {
+    const supabase = getSupabaseClient();
+    const resolver = supabase
+      ? (storagePath: string) =>
+          supabase.storage.from(ORGANIZATION_MEDIA_BUCKET).getPublicUrl(storagePath).data.publicUrl
+      : undefined;
+    return rows.map((srv) => ({
+      ...srv,
+      cover_image_url: resolveMediaAssetUrl(
+        { file_url: srv.cover_image_url, storage_path: null },
+        resolver
+      ),
+    }));
+  }, []);
+
+  const loadDirectPublicSupabase = useCallback(async () => {
+    const supabase = getSupabaseClient();
+    if (!supabase) return false;
+
+    const { data: primaryOrg } = await supabase
+      .from('organizations')
+      .select('*')
+      .eq('slug', 'amenuveve')
+      .maybeSingle();
+
+    const orgRecord =
+      primaryOrg ||
+      (await supabase.from('organizations').select('*').limit(1).maybeSingle()).data;
+
+    if (!orgRecord) return false;
+
+    const orgId = (orgRecord as Organization).id;
+
+    const [settingsRes, servicesRes, deptsRes, eventsRes, mediaRes, annRes] = await Promise.all([
+      supabase
+        .from('organization_settings')
+        .select('*')
+        .eq('organization_id', orgId)
+        .maybeSingle(),
+      supabase
+        .from('services')
+        .select('*, service_packages(*)')
+        .eq('organization_id', orgId)
+        .eq('status', 'published')
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('departments')
+        .select('id, organization_id, name, slug, description, image_url, status, is_public')
+        .eq('organization_id', orgId)
+        .eq('status', 'active')
+        .eq('is_public', true)
+        .order('name', { ascending: true }),
+      supabase
+        .from('events')
+        .select('id, organization_id, title, description, event_type, event_date, start_time, end_time, location, department_id, booking_id, status, is_public, cover_image_url')
+        .eq('organization_id', orgId)
+        .eq('is_public', true)
+        .order('event_date', { ascending: true }),
+      supabase
+        .from('media_assets')
+        .select('id, organization_id, title, description, category, media_type, file_url, storage_path, story_content, is_published, created_at')
+        .eq('organization_id', orgId)
+        .eq('is_published', true)
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('announcements')
+        .select('id, title, body, audience, department_id, is_pinned, published_at')
+        .eq('organization_id', orgId)
+        .eq('audience', 'public')
+        .order('published_at', { ascending: false })
+        .limit(5),
+    ]);
+
+    const normalizedServices = ((servicesRes.data || []) as Array<
+      ServiceRecord & { service_packages?: ServicePackage[] }
+    >).map((s) => ({
+      ...s,
+      packages: (s.service_packages || []).filter((p) => p.is_active),
+    }));
+
+    const depts = (deptsRes.data || []) as Department[];
+
+    setConfigured(true);
+    setOrganization(orgRecord as Organization);
+    setSettings((settingsRes.data as OrganizationSettings | null) || null);
+    setServices(resolveServicesWithClient(normalizedServices));
+    setDepartments(depts);
+    setEvents((eventsRes.data || []) as EventRecord[]);
+    setMedia(resolveMediaWithClient((mediaRes.data || []) as MediaAsset[]));
+    setAnnouncements((annRes.data || []) as AnnouncementRecord[]);
+    setMetrics((prev) => ({
+      ...prev,
+      departmentsCount: depts.length,
+      publishedServicesCount: normalizedServices.length,
+    }));
+    return true;
+  }, [resolveMediaWithClient, resolveServicesWithClient]);
+
   const refreshPublicData = useCallback(async () => {
     try {
       const [statusRes, bootstrapRes] = await Promise.all([
@@ -93,28 +207,37 @@ export const OrganizationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       ]);
 
       setSystemStatus(statusRes);
-      setConfigured(bootstrapRes.configured);
-      if (bootstrapRes.organization) setOrganization(bootstrapRes.organization);
-      setSettings(bootstrapRes.settings);
-      setServices(bootstrapRes.services || []);
-      setDepartments(bootstrapRes.departments || []);
-      setEvents(bootstrapRes.events || []);
-      setMedia(bootstrapRes.media || []);
-      setAnnouncements(bootstrapRes.announcements || []);
-      setMetrics(
-        bootstrapRes.metrics || {
-          activeMembers: 0,
-          departmentsCount: 0,
-          publishedServicesCount: 0,
-          completedPerformancesCount: 0,
+
+      if (bootstrapRes.configured) {
+        setConfigured(true);
+        if (bootstrapRes.organization) setOrganization(bootstrapRes.organization);
+        setSettings(bootstrapRes.settings);
+        setServices(resolveServicesWithClient(bootstrapRes.services || []));
+        setDepartments(bootstrapRes.departments || []);
+        setEvents(bootstrapRes.events || []);
+        setMedia(resolveMediaWithClient(bootstrapRes.media || []));
+        setAnnouncements(bootstrapRes.announcements || []);
+        setMetrics(
+          bootstrapRes.metrics || {
+            activeMembers: 0,
+            departmentsCount: 0,
+            publishedServicesCount: 0,
+            completedPerformancesCount: 0,
+          }
+        );
+      } else {
+        const loadedDirect = await loadDirectPublicSupabase();
+        if (!loadedDirect) {
+          setConfigured(false);
+          if (bootstrapRes.organization) setOrganization(bootstrapRes.organization);
         }
-      );
+      }
     } catch {
-      // Keep safe defaults
+      await loadDirectPublicSupabase().catch(() => false);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadDirectPublicSupabase, resolveMediaWithClient, resolveServicesWithClient]);
 
   useEffect(() => {
     refreshPublicData();
@@ -127,10 +250,22 @@ export const OrganizationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       .on('postgres_changes', { event: '*', schema: 'public', table: 'services' }, () => {
         refreshPublicData();
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'service_packages' }, () => {
+        refreshPublicData();
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'events' }, () => {
         refreshPublicData();
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'announcements' }, () => {
+        refreshPublicData();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'media_assets' }, () => {
+        refreshPublicData();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'departments' }, () => {
+        refreshPublicData();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'organization_settings' }, () => {
         refreshPublicData();
       })
       .subscribe();

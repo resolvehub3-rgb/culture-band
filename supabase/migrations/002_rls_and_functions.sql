@@ -494,6 +494,54 @@ VALUES
   ('knowledge-files', 'knowledge-files', false)
 ON CONFLICT (id) DO NOTHING;
 
+-- Storage Object Policies for Public Media & Service Cover Uploads
+DROP POLICY IF EXISTS "Public read organization-media" ON storage.objects;
+CREATE POLICY "Public read organization-media"
+  ON storage.objects FOR SELECT
+  USING (bucket_id = 'organization-media');
+
+DROP POLICY IF EXISTS "Authorized upload organization-media" ON storage.objects;
+CREATE POLICY "Authorized upload organization-media"
+  ON storage.objects FOR INSERT
+  TO authenticated
+  WITH CHECK (
+    bucket_id = 'organization-media'
+    AND (
+      public.has_role('super_admin')
+      OR public.has_permission('services.manage')
+      OR public.has_permission('media.manage')
+      OR public.has_permission('settings.manage')
+    )
+  );
+
+DROP POLICY IF EXISTS "Authorized update organization-media" ON storage.objects;
+CREATE POLICY "Authorized update organization-media"
+  ON storage.objects FOR UPDATE
+  TO authenticated
+  USING (
+    bucket_id = 'organization-media'
+    AND (
+      public.has_role('super_admin')
+      OR public.has_permission('services.manage')
+      OR public.has_permission('media.manage')
+      OR public.has_permission('settings.manage')
+    )
+  );
+
+DROP POLICY IF EXISTS "Authorized delete organization-media" ON storage.objects;
+CREATE POLICY "Authorized delete organization-media"
+  ON storage.objects FOR DELETE
+  TO authenticated
+  USING (
+    bucket_id = 'organization-media'
+    AND (
+      public.has_role('super_admin')
+      OR public.has_permission('services.manage')
+      OR public.has_permission('media.manage')
+      OR public.has_permission('settings.manage')
+    )
+  );
+
 -- Realtime Publication (idempotent)
 DO $$
 DECLARE
@@ -507,6 +555,10 @@ BEGIN
     'events',
     'attendance',
     'services',
+    'service_packages',
+    'media_assets',
+    'departments',
+    'organization_settings',
     'members',
     'financial_transactions'
   ]

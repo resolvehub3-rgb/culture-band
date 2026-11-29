@@ -9,6 +9,8 @@ import {
 import { getMoolreConfigStatus } from '../services/moolre';
 import { getSasuSyncConfigStatus } from '../services/sasusync';
 import { validateBookingDraft } from '../../src/utils/bookingValidation';
+import { normalizeMediaAssets, ORGANIZATION_MEDIA_BUCKET } from '../../src/utils/galleryMedia';
+import type { MediaAsset } from '../../src/types/database';
 
 export const publicRouter = Router();
 
@@ -109,7 +111,7 @@ publicRouter.get('/bootstrap', async (_req, res) => {
         .order('event_date', { ascending: true }),
       admin
         .from('media_assets')
-        .select('id, title, description, category, media_type, file_url, story_content, created_at')
+        .select('id, organization_id, title, description, category, media_type, file_url, storage_path, story_content, is_published, created_at')
         .eq('organization_id', orgId)
         .eq('is_published', true)
         .order('created_at', { ascending: false }),
@@ -137,6 +139,12 @@ publicRouter.get('/bootstrap', async (_req, res) => {
     packages: (s.service_packages || []).filter((p: { is_active: boolean }) => p.is_active),
   }));
 
+  const normalizedMedia = normalizeMediaAssets(
+    (mediaRes.data || []) as MediaAsset[],
+    (storagePath) =>
+      admin.storage.from(ORGANIZATION_MEDIA_BUCKET).getPublicUrl(storagePath).data.publicUrl
+  );
+
   res.json({
     configured: true,
     organization: orgRes.data,
@@ -144,7 +152,7 @@ publicRouter.get('/bootstrap', async (_req, res) => {
     services,
     departments: deptsRes.data || [],
     events: eventsRes.data || [],
-    media: mediaRes.data || [],
+    media: normalizedMedia,
     announcements: annRes.data || [],
     metrics: {
       activeMembers: memberCountRes.count ?? 0,

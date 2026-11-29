@@ -35,6 +35,8 @@ import {
   ImageMaskReveal,
   ParallaxLayer,
   StaggerHeadline,
+  StaggeredReveal,
+  StaggeredRevealItem,
 } from '../../components/public/MotionPrimitives';
 import {
   CulturalRhythmRings,
@@ -43,6 +45,7 @@ import {
   RhythmicArcBackdrop,
   WovenGeometricDivider,
 } from '../../components/public/CulturalMotionMotifs';
+import { filterGalleryMedia, getGalleryCategories } from '../../utils/galleryMedia';
 import heroStageBackdrop from '../../assets/images/hero_cultural_drumming_1795844826932.jpg';
 import aboutDrumsEditorial from '../../assets/images/about_editorial_drums_1795844827404.jpg';
 import heritageStageShowcase from '../../assets/images/heritage_stage_ensemble_1795844827303.jpg';
@@ -216,15 +219,12 @@ export const LandingPage: React.FC = () => {
   );
 
   const galleryCategories = useMemo(
-    () => ['All', ...Array.from(new Set(visualMedia.map((m) => m.category)))],
+    () => getGalleryCategories(visualMedia),
     [visualMedia]
   );
 
   const filteredGallery = useMemo(
-    () =>
-      visualMedia
-        .filter((m) => galleryCategory === 'All' || m.category === galleryCategory)
-        .slice(0, 6),
+    () => filterGalleryMedia(visualMedia, galleryCategory).slice(0, 6),
     [visualMedia, galleryCategory]
   );
 
@@ -1002,8 +1002,12 @@ export const LandingPage: React.FC = () => {
       </section>
 
       {/* 8. IMMERSIVE CULTURAL GALLERY — EDITORIAL MASONRY + TOUCH LIGHTBOX */}
-      <section className="border-t border-slate-200 bg-[#F1F8F7]/65 py-16 lg:py-20">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-8">
+      <section className="relative overflow-hidden border-t border-slate-200 bg-[#F1F8F7]/65 py-16 lg:py-20">
+        <RhythmicArcBackdrop
+          tone="dark"
+          className="pointer-events-none absolute inset-x-0 top-0 h-28 w-full opacity-70"
+        />
+        <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-8">
           <EditorialReveal className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
               <p className="text-xs font-bold uppercase tracking-widest text-[#006D77]">
@@ -1046,6 +1050,8 @@ export const LandingPage: React.FC = () => {
             </div>
           </EditorialReveal>
 
+          <WovenGeometricDivider />
+
           {filteredGallery.length === 0 ? (
             <EmptyState
               icon={ImageIcon}
@@ -1061,65 +1067,60 @@ export const LandingPage: React.FC = () => {
               }
             />
           ) : (
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:auto-rows-[220px]">
+            <StaggeredReveal
+              key={galleryCategory}
+              className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:auto-rows-[220px]"
+            >
               {filteredGallery.map((item, idx) => {
                 const isLeadFeature = idx === 0 && filteredGallery.length >= 3;
                 return (
-                  <motion.button
+                  <StaggeredRevealItem
                     key={item.id}
-                    type="button"
-                    onClick={() => setLightboxIndex(idx)}
-                    initial={
-                      prefersReduced
-                        ? false
-                        : { opacity: 0, clipPath: 'inset(8% 0% 8% 0% round 12px)' }
-                    }
-                    whileInView={{ opacity: 1, clipPath: 'inset(0% 0% 0% 0% round 12px)' }}
-                    viewport={{ once: true, amount: 'some' }}
-                    transition={{
-                      duration: 0.6,
-                      delay: Math.min(idx * 0.07, 0.28),
-                      ease: CULTURAL_EASE,
-                    }}
-                    className={`group relative overflow-hidden rounded-xl border border-slate-200 bg-white text-left focus:outline-none focus-visible:ring-4 focus-visible:ring-[#00B894]/40 ${
+                    className={
                       isLeadFeature
                         ? 'sm:col-span-2 lg:col-span-2 lg:row-span-2 min-h-[280px]'
                         : 'min-h-[220px]'
-                    }`}
+                    }
                   >
-                    <div className="h-full w-full overflow-hidden bg-slate-100">
-                      {item.media_type === 'video' && item.file_url ? (
-                        <video
-                          src={item.file_url}
-                          className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
-                          muted
-                          playsInline
-                        />
-                      ) : (
-                        <img
-                          src={item.file_url || ''}
-                          alt={item.title}
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
-                        />
-                      )}
-                    </div>
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/82 via-black/15 to-transparent opacity-85 transition-opacity group-hover:opacity-100" />
-                    <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-4 text-white">
-                      <div className="min-w-0">
-                        <p className="text-[11px] font-semibold text-[#6EE7B7]">{item.category}</p>
-                        <p className="truncate text-sm font-bold text-white">{item.title}</p>
+                    <button
+                      type="button"
+                      onClick={() => setLightboxIndex(idx)}
+                      className="group relative h-full w-full overflow-hidden rounded-xl border border-slate-200 bg-white text-left focus:outline-none focus-visible:ring-4 focus-visible:ring-[#00B894]/40"
+                    >
+                      <div className="h-full w-full overflow-hidden bg-slate-100">
+                        {item.media_type === 'video' && item.file_url ? (
+                          <video
+                            src={item.file_url}
+                            className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
+                            muted
+                            playsInline
+                          />
+                        ) : (
+                          <img
+                            src={item.file_url || ''}
+                            alt={item.title}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
+                          />
+                        )}
                       </div>
-                      <Expand
-                        className="h-4 w-4 shrink-0 text-white/80 transition-transform duration-200 group-hover:scale-110 group-hover:text-white"
-                        aria-hidden="true"
-                      />
-                    </div>
-                  </motion.button>
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/82 via-black/15 to-transparent opacity-85 transition-opacity group-hover:opacity-100" />
+                      <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-4 text-white">
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-semibold text-[#6EE7B7]">{item.category}</p>
+                          <p className="truncate text-sm font-bold text-white">{item.title}</p>
+                        </div>
+                        <Expand
+                          className="h-4 w-4 shrink-0 text-white/80 transition-transform duration-200 group-hover:scale-110 group-hover:text-white"
+                          aria-hidden="true"
+                        />
+                      </div>
+                    </button>
+                  </StaggeredRevealItem>
                 );
               })}
-            </div>
+            </StaggeredReveal>
           )}
         </div>
       </section>

@@ -184,6 +184,7 @@ export interface MediaAsset {
   category: string;
   media_type: 'image' | 'video' | 'story' | 'document';
   file_url: string | null;
+  storage_path?: string | null;
   story_content: string | null;
   is_published: boolean;
   created_at: string;
