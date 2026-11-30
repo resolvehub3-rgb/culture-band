@@ -12,7 +12,7 @@ import {
   Search,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
-import { useOrganization } from '../../contexts/OrganizationContext';
+import { notifyPublicContentSync, useOrganization } from '../../contexts/OrganizationContext';
 import { getSupabaseClient } from '../../lib/supabase';
 import type { ServicePackage, ServiceRecord } from '../../types/database';
 import { formatPesewasToGHS, parseGHSToPesewas } from '../../utils/finance';
@@ -252,6 +252,7 @@ export const ServicesManager: React.FC = () => {
       setModalOpen(false);
       resetServiceForm();
       await Promise.all([load(), refreshPublicData()]);
+    notifyPublicContentSync();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save service.');
     } finally {
@@ -290,6 +291,7 @@ export const ServicesManager: React.FC = () => {
       setPkgDescription('');
       setSuccessMsg('Service package tier added.');
       await Promise.all([load(), refreshPublicData()]);
+    notifyPublicContentSync();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to add package.');
     } finally {
@@ -311,6 +313,7 @@ export const ServicesManager: React.FC = () => {
       return;
     }
     await Promise.all([load(), refreshPublicData()]);
+    notifyPublicContentSync();
   };
 
   const togglePackageActive = async (pkg: ServicePackage) => {
@@ -326,6 +329,7 @@ export const ServicesManager: React.FC = () => {
       return;
     }
     await Promise.all([load(), refreshPublicData()]);
+    notifyPublicContentSync();
   };
 
   const previewPriceLabel = useMemo(() => {

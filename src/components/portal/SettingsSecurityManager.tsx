@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Lock, Settings, Shield } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
+import { Award, CheckCircle2, Lock, Settings, Shield } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
-import { useOrganization } from '../../contexts/OrganizationContext';
+import { notifyPublicContentSync, useOrganization } from '../../contexts/OrganizationContext';
 import { getSupabaseClient } from '../../lib/supabase';
 import { EmptyState } from '../ui/EmptyState';
 import { StatusText } from '../ui/StatusText';
@@ -10,7 +11,11 @@ export const SettingsSecurityManager: React.FC<{
   mode: 'settings' | 'roles' | 'audit' | 'security';
 }> = ({ mode }) => {
   const { organizationId } = useAuth();
-  const { settings, systemStatus, refreshPublicData } = useOrganization();
+  const { settings, systemStatus, founders, refreshPublicData } = useOrganization();
+  const location = useLocation();
+  const foundersPath = location.pathname.startsWith('/admin')
+    ? '/admin/founders'
+    : '/super-admin/founders';
 
   const [heroHeadline, setHeroHeadline] = useState(settings?.hero_headline || '');
   const [heroSubheadline, setHeroSubheadline] = useState(settings?.hero_subheadline || '');
@@ -54,6 +59,20 @@ export const SettingsSecurityManager: React.FC<{
     loadAux();
   }, [loadAux]);
 
+  useEffect(() => {
+    if (!settings) return;
+    setHeroHeadline(settings.hero_headline || '');
+    setHeroSubheadline(settings.hero_subheadline || '');
+    setAboutHistory(settings.about_history || '');
+    setMission(settings.mission || '');
+    setVision(settings.vision || '');
+    setValuesText(settings.values_text || '');
+    setContactPhone(settings.contact_phone || '');
+    setContactEmail(settings.contact_email || '');
+    setCity(settings.city || '');
+    setLeadDays(String(settings.booking_lead_days ?? 3));
+  }, [settings]);
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     const supabase = getSupabaseClient();
@@ -77,6 +96,7 @@ export const SettingsSecurityManager: React.FC<{
       .eq('organization_id', organizationId);
 
     await refreshPublicData();
+    notifyPublicContentSync();
     setSavedMsg('Organization settings saved to Supabase.');
   };
 
@@ -231,6 +251,28 @@ export const SettingsSecurityManager: React.FC<{
         <p className="text-xs text-slate-500">
           Updates here immediately reflect on the public website and booking validation rules.
         </p>
+      </div>
+
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-slate-200 bg-[#F1F8F7]/75 p-4">
+        <div className="flex items-start gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#006D77]/20 bg-white text-[#006D77]">
+            <Award className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <div>
+            <p className="text-sm font-bold text-slate-900">
+              Founders &amp; Cultural Pioneers ({founders.length})
+            </p>
+            <p className="text-xs text-slate-600">
+              Add founder names, portrait photography, titles, and biographies displayed live on /about.
+            </p>
+          </div>
+        </div>
+        <Link
+          to={foundersPath}
+          className="inline-flex items-center justify-center rounded-lg bg-[#006D77] px-4 py-2 text-xs font-bold text-white hover:bg-[#005861] whitespace-nowrap shrink-0 transition-colors"
+        >
+          Manage Founders
+        </Link>
       </div>
 
       {savedMsg && (

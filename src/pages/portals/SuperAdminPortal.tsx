@@ -2,6 +2,7 @@ import React from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import {
   Activity,
+  Award,
   BarChart3,
   Bell,
   BookOpen,
@@ -24,6 +25,7 @@ import { AccountsMembersManager } from '../../components/portal/AccountsMembersM
 import { DepartmentsManager } from '../../components/portal/DepartmentsManager';
 import { ServicesManager } from '../../components/portal/ServicesManager';
 import { GalleryManager } from '../../components/portal/GalleryManager';
+import { FoundersManager } from '../../components/portal/FoundersManager';
 import { BookingsManager } from '../../components/portal/BookingsManager';
 import { FinanceManager } from '../../components/portal/FinanceManager';
 import { KnowledgeBaseManager } from '../../components/portal/KnowledgeBaseManager';
@@ -40,6 +42,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/super-admin/bookings', label: 'Bookings', icon: Calendar },
   { to: '/super-admin/services', label: 'Services', icon: Music },
   { to: '/super-admin/gallery', label: 'Gallery & Media', icon: ImageIcon },
+  { to: '/super-admin/founders', label: 'Founders', icon: Award },
   { to: '/super-admin/finance', label: 'Finance', icon: Wallet },
   { to: '/super-admin/knowledge-base', label: 'AI Knowledge Base', icon: BookOpen },
   { to: '/super-admin/notifications', label: 'Notifications & SMS', icon: Bell },
@@ -70,6 +73,7 @@ export const SuperAdminPortal: React.FC = () => {
         <Route path="bookings" element={<BookingsManager />} />
         <Route path="services" element={<ServicesManager />} />
         <Route path="gallery" element={<GalleryManager />} />
+        <Route path="founders" element={<FoundersManager />} />
         <Route path="finance" element={<FinanceManager />} />
         <Route path="knowledge-base" element={<KnowledgeBaseManager />} />
         <Route path="notifications" element={<ContentCommunicationManager mode="sms" />} />

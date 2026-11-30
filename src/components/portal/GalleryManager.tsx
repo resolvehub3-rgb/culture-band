@@ -16,7 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
-import { useOrganization } from '../../contexts/OrganizationContext';
+import { notifyPublicContentSync, useOrganization } from '../../contexts/OrganizationContext';
 import { getSupabaseClient } from '../../lib/supabase';
 import type { MediaAsset } from '../../types/database';
 import {
@@ -387,6 +387,7 @@ export const GalleryManager: React.FC = () => {
       setModalOpen(false);
       resetModalForm();
       await Promise.all([load(), refreshPublicData()]);
+    notifyPublicContentSync();
     } catch (err) {
       setModalError(err instanceof Error ? err.message : 'Unable to save gallery item.');
     } finally {
@@ -422,6 +423,7 @@ export const GalleryManager: React.FC = () => {
         : `"${item.title}" is now hidden from public view.`
     );
     await Promise.all([load(), refreshPublicData()]);
+    notifyPublicContentSync();
   };
 
   const handleDeleteItem = async (item: MediaAsset) => {
@@ -455,6 +457,7 @@ export const GalleryManager: React.FC = () => {
     setDeletingId(null);
     setSuccessMsg(`Deleted "${item.title}" from the gallery archive.`);
     await Promise.all([load(), refreshPublicData()]);
+    notifyPublicContentSync();
   };
 
   const activePreviewUrl =

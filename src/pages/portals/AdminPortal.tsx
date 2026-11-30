@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import {
+  Award,
   BarChart3,
   Building2,
   Calendar,
@@ -26,6 +27,7 @@ import { AccountsMembersManager } from '../../components/portal/AccountsMembersM
 import { DepartmentsManager } from '../../components/portal/DepartmentsManager';
 import { ServicesManager } from '../../components/portal/ServicesManager';
 import { GalleryManager } from '../../components/portal/GalleryManager';
+import { FoundersManager } from '../../components/portal/FoundersManager';
 import { BookingsManager } from '../../components/portal/BookingsManager';
 import { EventsAttendanceManager } from '../../components/portal/EventsAttendanceManager';
 import { FinanceManager } from '../../components/portal/FinanceManager';
@@ -200,7 +202,10 @@ export const AdminPortal: React.FC = () => {
     );
 
     if (hasPermission('settings.manage') || roles.includes('super_admin')) {
-      items.push({ to: '/admin/settings', label: 'Settings', icon: Settings });
+      items.push(
+        { to: '/admin/founders', label: 'Founders', icon: Award },
+        { to: '/admin/settings', label: 'Settings', icon: Settings }
+      );
     }
     return items;
   }, [isDeptHeadOnly, hasPermission, roles]);
@@ -229,6 +234,7 @@ export const AdminPortal: React.FC = () => {
         <Route path="announcements" element={<ContentCommunicationManager mode="announcements" />} />
         <Route path="reports" element={<ReportsAnalyticsView />} />
         <Route path="profile" element={<AdminProfileView />} />
+        <Route path="founders" element={<FoundersManager />} />
         <Route path="settings" element={<SettingsSecurityManager mode="settings" />} />
         <Route path="*" element={<Navigate to="/admin/dashboard" replace />} />
       </Routes>

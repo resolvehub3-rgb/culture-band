@@ -36,7 +36,8 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const socialEntries = Object.entries(settings?.social_links || {}).filter(
-    ([, url]) => typeof url === 'string' && url.trim().startsWith('http')
+    (entry): entry is [string, string] =>
+      typeof entry[1] === 'string' && entry[1].trim().startsWith('http')
   );
 
   return (

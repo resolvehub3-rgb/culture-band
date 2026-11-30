@@ -27,6 +27,18 @@ export interface Organization {
   logo_url: string | null;
 }
 
+export interface FounderProfile {
+  id: string;
+  name: string;
+  role_title: string;
+  photo_url: string | null;
+  storage_path: string | null;
+  bio: string | null;
+  quote: string | null;
+  founded_year: string | null;
+  display_order: number;
+}
+
 export interface OrganizationSettings {
   id: string;
   organization_id: string;
@@ -44,7 +56,8 @@ export interface OrganizationSettings {
   city: string | null;
   region: string | null;
   country: string | null;
-  social_links: Record<string, string>;
+  social_links: Record<string, unknown>;
+  founders?: FounderProfile[] | null;
   booking_lead_days: number;
   booking_policy: string | null;
   cancellation_policy: string | null;

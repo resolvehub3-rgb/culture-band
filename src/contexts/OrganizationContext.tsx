@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { apiRequest } from '../lib/api';
 import { getSupabaseClient } from '../lib/supabase';
 import {
@@ -6,16 +6,31 @@ import {
   ORGANIZATION_MEDIA_BUCKET,
   resolveMediaAssetUrl,
 } from '../utils/galleryMedia';
+import { extractFoundersFromSettings } from '../utils/founders';
 import type {
   AnnouncementRecord,
   Department,
   EventRecord,
+  FounderProfile,
   MediaAsset,
   Organization,
   OrganizationSettings,
   ServicePackage,
   ServiceRecord,
 } from '../types/database';
+
+const PUBLIC_SYNC_CHANNEL = 'amenuveve-public-sync';
+
+export function notifyPublicContentSync() {
+  if (typeof BroadcastChannel === 'undefined') return;
+  try {
+    const channel = new BroadcastChannel(PUBLIC_SYNC_CHANNEL);
+    channel.postMessage({ type: 'refresh', ts: Date.now() });
+    channel.close();
+  } catch {
+    // Ignore BroadcastChannel restriction in isolated contexts
+  }
+}
 
 export interface SystemStatus {
   supabasePublicConfigured: boolean;
@@ -44,6 +59,7 @@ interface OrganizationContextValue {
   systemStatus: SystemStatus | null;
   organization: Organization;
   settings: OrganizationSettings | null;
+  founders: FounderProfile[];
   services: ServiceRecord[];
   departments: Department[];
   events: EventRecord[];
@@ -243,37 +259,71 @@ export const OrganizationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     refreshPublicData();
 
     const supabase = getSupabaseClient();
-    if (!supabase) return;
-
     const channel = supabase
-      .channel('public-org-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'services' }, () => {
-        refreshPublicData();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'service_packages' }, () => {
-        refreshPublicData();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'events' }, () => {
-        refreshPublicData();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'announcements' }, () => {
-        refreshPublicData();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'media_assets' }, () => {
-        refreshPublicData();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'departments' }, () => {
-        refreshPublicData();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'organization_settings' }, () => {
-        refreshPublicData();
-      })
-      .subscribe();
+      ? supabase
+          .channel('public-org-realtime')
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'services' }, () => {
+            refreshPublicData();
+          })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'service_packages' }, () => {
+            refreshPublicData();
+          })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'events' }, () => {
+            refreshPublicData();
+          })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'announcements' }, () => {
+            refreshPublicData();
+          })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'media_assets' }, () => {
+            refreshPublicData();
+          })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'departments' }, () => {
+            refreshPublicData();
+          })
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'organization_settings' },
+            (payload) => {
+              const updatedRow = payload.new as OrganizationSettings | undefined;
+              if (updatedRow && typeof updatedRow === 'object' && 'organization_id' in updatedRow) {
+                setSettings(updatedRow);
+              }
+              void refreshPublicData();
+            }
+          )
+          .subscribe()
+      : null;
+
+    let syncChannel: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        syncChannel = new BroadcastChannel(PUBLIC_SYNC_CHANNEL);
+        syncChannel.onmessage = () => {
+          void refreshPublicData();
+        };
+      } catch {
+        syncChannel = null;
+      }
+    }
 
     return () => {
-      supabase.removeChannel(channel);
+      if (supabase && channel) {
+        supabase.removeChannel(channel);
+      }
+      if (syncChannel) {
+        syncChannel.close();
+      }
     };
   }, [refreshPublicData]);
+
+  const founders = useMemo(() => {
+    const supabase = getSupabaseClient();
+    const resolver = supabase
+      ? (storagePath: string) =>
+          supabase.storage.from(ORGANIZATION_MEDIA_BUCKET).getPublicUrl(storagePath).data.publicUrl
+      : undefined;
+    return extractFoundersFromSettings(settings, resolver);
+  }, [settings]);
 
   return (
     <OrganizationContext.Provider
@@ -283,6 +333,7 @@ export const OrganizationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         systemStatus,
         organization,
         settings,
+        founders,
         services,
         departments,
         events,

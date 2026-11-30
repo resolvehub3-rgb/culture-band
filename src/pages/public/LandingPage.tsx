@@ -360,14 +360,20 @@ export const LandingPage: React.FC = () => {
           <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
             {/* Left Copy Column */}
             <div className="lg:col-span-8">
-              <div className="hero-stagger flex items-center gap-3">
+              <div className="hero-stagger inline-flex max-w-full items-center gap-3.5 rounded-xl border border-white/25 bg-[#002B30]/80 backdrop-blur-md px-3.5 py-2.5 shadow-lg">
                 <img
                   src={organization.logo_url || '/assets/aistudio/logo_13648353.jpg'}
                   alt={`${organization.name} official crest`}
-                  className="h-11 w-11 rounded-xl border border-white/25 bg-white object-cover shadow-md"
+                  className="h-12 w-12 rounded-lg border border-white/25 bg-white object-cover shadow-sm shrink-0"
                 />
-                <p className="text-xs font-bold uppercase tracking-widest text-[#6EE7B7]">
-                  {organization.name} · {organization.tagline || 'Amenuveve'}
+                <p className="text-base sm:text-lg font-extrabold tracking-tight text-white leading-snug">
+                  {organization.name}{' '}
+                  <span className="text-[#6EE7B7]" aria-hidden="true">
+                    ·
+                  </span>{' '}
+                  <span className="text-[#6EE7B7] font-bold">
+                    {organization.tagline || 'Amenuveve'}
+                  </span>
                 </p>
               </div>
 
@@ -472,8 +478,10 @@ export const LandingPage: React.FC = () => {
                     className="h-14 w-14 rounded-full border-2 border-[#00B894] bg-white object-cover shrink-0"
                   />
                   <div>
-                    <p className="text-sm font-bold text-white">{organization.name}</p>
-                    <p className="text-xs font-semibold text-[#6EE7B7]">
+                    <p className="text-base font-extrabold text-white leading-snug">
+                      {organization.name}
+                    </p>
+                    <p className="text-sm font-bold text-[#6EE7B7]">
                       {organization.tagline || 'Amenuveve'}
                     </p>
                   </div>
@@ -575,7 +583,7 @@ export const LandingPage: React.FC = () => {
                       alt={organization.name}
                       className="h-8 w-8 rounded-full border border-[#006D77]/20 object-cover"
                     />
-                    <span className="text-xs font-bold text-[#006D77]">
+                    <span className="text-sm font-bold text-[#006D77]">
                       {organization.name} · {organization.tagline || 'Amenuveve'}
                     </span>
                   </div>
