@@ -1,36 +1,23 @@
-import 'dotenv/config';
-import express from 'express';
-import http from 'node:http';
+import dotenv from 'dotenv';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import http from 'node:http';
+import express from 'express';
 import { createServer as createViteServer } from 'vite';
-import { publicRouter } from './server/routes/public';
-import { paymentsRouter } from './server/routes/payments';
-import { aiRouter } from './server/routes/ai';
-import { adminRouter } from './server/routes/admin';
+import { createApp } from './server/app';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// Allow .env values to fill in empty/missing platform-provided variables, and
+// resolve .env relative to this file so it is found regardless of cwd.
+for (const key of Object.keys(process.env)) {
+  if (process.env[key] === '') delete process.env[key];
+}
+dotenv.config({ path: path.resolve(__dirname, '.env'), override: false });
 
 async function startServer() {
-  const app = express();
+  const app = createApp();
   const httpServer = http.createServer(app);
   const port = Number(process.env.PORT || 3000);
-
-  // Capture raw body bytes specifically for Moolre webhook signature verification
-  app.use(
-    express.json({
-      limit: '15mb',
-      verify: (req, _res, buf) => {
-        (req as express.Request & { rawBody?: Buffer }).rawBody = buf;
-      },
-    })
-  );
-
-  app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, timestamp: new Date().toISOString() });
-  });
-
-  app.use('/api/public', publicRouter);
-  app.use('/api/payments', paymentsRouter);
-  app.use('/api/ai', aiRouter);
-  app.use('/api/admin', adminRouter);
 
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
@@ -43,16 +30,10 @@ async function startServer() {
       appType: 'spa',
     });
     app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('/{*path}', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
   }
 
-  httpServer.listen(port, '0.0.0.0', () => {
-    console.log(`Efadzinam Borborbor Band server listening on http://0.0.0.0:${port}`);
+  httpServer.listen(port, 'localhost', () => {
+    console.log(`Efadzinam Borborbor Band server listening on http://localhost:${port}`);
   });
 }
 

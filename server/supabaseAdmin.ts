@@ -1,14 +1,28 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import dotenv from 'dotenv';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+export function loadEnv(): void {
+  for (const key of Object.keys(process.env)) {
+    if (process.env[key] === '') delete process.env[key];
+  }
+  dotenv.config({ path: path.resolve(__dirname, '..', '.env'), override: false });
+}
 
 let cachedAdminClient: SupabaseClient | null = null;
 
 export function isSupabaseAdminConfigured(): boolean {
+  loadEnv();
   const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   return Boolean(url && key && url.startsWith('http'));
 }
 
 export function isSupabasePublicConfigured(): boolean {
+  loadEnv();
   const url = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
   const anon = process.env.VITE_SUPABASE_ANON_KEY;
   return Boolean(url && anon && url.startsWith('http'));
