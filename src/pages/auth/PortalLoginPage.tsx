@@ -32,9 +32,9 @@ const PORTAL_META: Record<
     identifierPlaceholder: 'Enter email or 024XXXXXXX',
   },
   member: {
-    title: 'Ordinary Member Portal',
-    subtitle: 'Sign in with the credentials issued by your Super Admin.',
-    redirectPath: '/member/dashboard',
+    title: 'Member Dues & Contributions',
+    subtitle: 'Sign in with your member credentials to pay dues or contributions and view your personal history.',
+    redirectPath: '/member/dues',
     identifierLabel: 'Registered Email or Phone Number',
     identifierPlaceholder: 'Enter 024XXXXXXX or email',
   },
@@ -69,7 +69,7 @@ export const PortalLoginPage: React.FC<{ portal: PortalKind }> = ({ portal }) =>
     ) {
       navigate('/admin/dashboard', { replace: true });
     } else if (portal === 'member') {
-      navigate('/member/dashboard', { replace: true });
+      navigate('/member/dues', { replace: true });
     }
   }, [loading, session, roles, portal, navigate]);
 
@@ -151,7 +151,9 @@ export const PortalLoginPage: React.FC<{ portal: PortalKind }> = ({ portal }) =>
           </Link>
         </div>
 
-        {systemStatus && (!systemStatus.supabasePublicConfigured || !systemStatus.supabaseAdminConfigured) && (
+        {systemStatus &&
+          (!systemStatus.supabasePublicConfigured ||
+            (portal === 'super_admin' && !systemStatus.supabaseAdminConfigured)) && (
           <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900 space-y-1.5">
             <p className="font-bold flex items-center gap-1.5">
               <AlertCircle className="h-4 w-4 text-amber-700" aria-hidden="true" />

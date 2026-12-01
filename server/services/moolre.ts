@@ -1,8 +1,9 @@
 import crypto from 'node:crypto';
 import { formatPesewasForMoolre } from '../../src/utils/finance';
 import { normalizeGhanaPhone } from '../../src/utils/bookingValidation';
+import { normalizeMoolreNetwork } from '../../src/utils/memberContributions';
 
-export type MoolreChannel = 'MTN' | 'VODAFONE' | 'AIRTELTIGO';
+export type MoolreChannel = 'MTN' | 'TELECEL' | 'AT' | 'VODAFONE' | 'AIRTELTIGO';
 
 export function getMoolreConfigStatus() {
   const missing: string[] = [];
@@ -23,6 +24,13 @@ function getMoolreBaseUrl(): string {
     : 'https://api.moolre.com';
 }
 
+export function doesMoolreResponseRequireOtp(data?: Record<string, unknown>): boolean {
+  if (!data) return false;
+  const code = String(data.code || '').toUpperCase();
+  const message = String(data.message || '').toLowerCase();
+  return code === 'TP14' || message.includes('otp');
+}
+
 export function verifyMoolreWebhookSignature(rawBody: Buffer, signatureHeader: string | undefined): boolean {
   const secret = process.env.MOOLRE_WEBHOOK_SECRET;
   if (!secret || !signatureHeader) return false;
@@ -40,6 +48,8 @@ export async function initiateMoolreCollection(params: {
   amountPesewas: number;
   externalRef: string;
   currency?: string;
+  reference?: string;
+  otpCode?: string;
 }): Promise<{
   ok: boolean;
   statusCode: number;
@@ -65,15 +75,28 @@ export async function initiateMoolreCollection(params: {
   }
 
   const endpoint = `${getMoolreBaseUrl()}/open/transact/payment`;
-  const payload = {
+  const apiChannel = normalizeMoolreNetwork(params.channel);
+  const payload: Record<string, unknown> = {
     type: 1,
-    channel: params.channel,
+    channel: apiChannel,
     currency: params.currency || 'GHS',
     payer: normalized.local,
     amount: formatPesewasForMoolre(params.amountPesewas),
     externalref: params.externalRef,
     accountnumber: process.env.MOOLRE_ACCOUNT_NUMBER,
   };
+
+  if (params.reference) {
+    payload.reference = params.reference;
+  }
+  if (params.otpCode && params.otpCode.trim()) {
+    payload.otpcode = params.otpCode.trim();
+  }
+
+  const idempotencyKey =
+    params.otpCode && params.otpCode.trim()
+      ? `${params.externalRef}-otp-${params.otpCode.trim().slice(0, 8)}`
+      : params.externalRef;
 
   try {
     const response = await fetch(endpoint, {
@@ -82,7 +105,7 @@ export async function initiateMoolreCollection(params: {
         'Content-Type': 'application/json',
         'X-API-USER': process.env.MOOLRE_API_USER as string,
         'X-API-PUBKEY': process.env.MOOLRE_API_PUBKEY as string,
-        'Idempotency-Key': params.externalRef,
+        'Idempotency-Key': idempotencyKey,
       },
       body: JSON.stringify(payload),
     });

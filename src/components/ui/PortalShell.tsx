@@ -20,6 +20,7 @@ interface PortalShellProps {
   portalTitle: string;
   portalSubtitle: string;
   navItems: NavItem[];
+  hideNotifications?: boolean;
   children: React.ReactNode;
 }
 
@@ -27,6 +28,7 @@ export const PortalShell: React.FC<PortalShellProps> = ({
   portalTitle,
   portalSubtitle,
   navItems,
+  hideNotifications = false,
   children,
 }) => {
   const { userId, fullName, roles, profile, signOut } = useAuth();
@@ -43,7 +45,7 @@ export const PortalShell: React.FC<PortalShellProps> = ({
 
   useEffect(() => {
     const supabase = getSupabaseClient();
-    if (!supabase || !userId) return;
+    if (hideNotifications || !supabase || !userId) return;
 
     const loadNotifications = async () => {
       const { data } = await supabase
@@ -71,7 +73,7 @@ export const PortalShell: React.FC<PortalShellProps> = ({
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [userId]);
+  }, [userId, hideNotifications]);
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
@@ -245,74 +247,76 @@ export const PortalShell: React.FC<PortalShellProps> = ({
 
           <div className="flex items-center gap-3 shrink-0">
             <PWAInstallButton />
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setNotifOpen((v) => !v)}
-                aria-label="Toggle notifications"
-                className="relative rounded-lg border border-slate-200 p-2 text-slate-700 hover:bg-[#F1F8F7] transition-colors"
-              >
-                <Bell className="h-4 w-4" aria-hidden="true" />
-                {unreadCount > 0 && (
-                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#00B894] px-1 text-[10px] font-bold text-white tabular-nums">
-                    {unreadCount}
-                  </span>
-                )}
-              </button>
+            {!hideNotifications && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setNotifOpen((v) => !v)}
+                  aria-label="Toggle notifications"
+                  className="relative rounded-lg border border-slate-200 p-2 text-slate-700 hover:bg-[#F1F8F7] transition-colors"
+                >
+                  <Bell className="h-4 w-4" aria-hidden="true" />
+                  {unreadCount > 0 && (
+                    <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#00B894] px-1 text-[10px] font-bold text-white tabular-nums">
+                      {unreadCount}
+                    </span>
+                  )}
+                </button>
 
-              <AnimatePresence>
-                {notifOpen && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: 6 }}
-                    className="absolute right-0 mt-2 w-80 max-w-[90vw] rounded-xl border border-slate-200 bg-white shadow-xl z-40"
-                  >
-                    <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-                      <span className="text-xs font-bold text-slate-900">Notifications</span>
-                      {unreadCount > 0 && (
-                        <button
-                          type="button"
-                          onClick={markAllRead}
-                          className="text-xs font-semibold text-[#006D77] hover:underline"
-                        >
-                          Mark all read
-                        </button>
-                      )}
-                    </div>
-                    <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
-                      {notifications.length === 0 ? (
-                        <p className="px-4 py-6 text-center text-xs text-slate-500">
-                          No notifications yet.
-                        </p>
-                      ) : (
-                        notifications.map((n) => (
-                          <div
-                            key={n.id}
-                            className={`px-4 py-3 text-xs ${n.is_read ? 'bg-white' : 'bg-[#F1F8F7]'}`}
+                <AnimatePresence>
+                  {notifOpen && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: 6 }}
+                      className="absolute right-0 mt-2 w-80 max-w-[90vw] rounded-xl border border-slate-200 bg-white shadow-xl z-40"
+                    >
+                      <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+                        <span className="text-xs font-bold text-slate-900">Notifications</span>
+                        {unreadCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={markAllRead}
+                            className="text-xs font-semibold text-[#006D77] hover:underline"
                           >
-                            <div className="flex items-start justify-between gap-2">
-                              <p className="font-semibold text-slate-900">{n.title}</p>
-                              {!n.is_read && (
-                                <button
-                                  type="button"
-                                  onClick={() => markRead(n.id)}
-                                  aria-label={`Mark ${n.title} as read`}
-                                  className="text-[#006D77] hover:text-[#00B894]"
-                                >
-                                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                                </button>
-                              )}
+                            Mark all read
+                          </button>
+                        )}
+                      </div>
+                      <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
+                        {notifications.length === 0 ? (
+                          <p className="px-4 py-6 text-center text-xs text-slate-500">
+                            No notifications yet.
+                          </p>
+                        ) : (
+                          notifications.map((n) => (
+                            <div
+                              key={n.id}
+                              className={`px-4 py-3 text-xs ${n.is_read ? 'bg-white' : 'bg-[#F1F8F7]'}`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <p className="font-semibold text-slate-900">{n.title}</p>
+                                {!n.is_read && (
+                                  <button
+                                    type="button"
+                                    onClick={() => markRead(n.id)}
+                                    aria-label={`Mark ${n.title} as read`}
+                                    className="text-[#006D77] hover:text-[#00B894]"
+                                  >
+                                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </button>
+                                )}
+                              </div>
+                              <p className="mt-1 text-slate-600 leading-relaxed">{n.message}</p>
                             </div>
-                            <p className="mt-1 text-slate-600 leading-relaxed">{n.message}</p>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
+                          ))
+                        )}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            )}
           </div>
         </header>
 
